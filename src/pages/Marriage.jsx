@@ -248,25 +248,23 @@ export default function Marriage() {
 
   function calPeriodOn(dateStr) {
     if (cycleRanges.some((r) => calInRange(dateStr, r))) return 'registrado'
-    if (cycleInsights && calInRange(dateStr, cycleInsights.predictedNext)) return 'previsto'
+    if (cycleInsights?.projections.some((p) => calInRange(dateStr, p.period))) return 'previsto'
     return null
   }
 
   function calFertileOn(dateStr) {
-    return !!(cycleInsights && calInRange(dateStr, cycleInsights.fertileWindow))
+    return !!cycleInsights?.projections.some((p) => calInRange(dateStr, p.fertileWindow))
   }
 
   // Dias da margem de incerteza: dentro da faixa ampla, mas fora da janela fertil
   function calMarginOn(dateStr) {
-    return !!(
-      cycleInsights &&
-      calInRange(dateStr, cycleInsights.fertileWindowWide) &&
-      !calInRange(dateStr, cycleInsights.fertileWindow)
+    return !!cycleInsights?.projections.some(
+      (p) => calInRange(dateStr, p.fertileWindowWide) && !calInRange(dateStr, p.fertileWindow),
     )
   }
 
   function calPeakOn(dateStr) {
-    return !!(cycleInsights && calInRange(dateStr, cycleInsights.peakWindow))
+    return !!cycleInsights?.projections.some((p) => calInRange(dateStr, p.peakWindow))
   }
 
   function calIntimacyLogsOn(dateStr) {
@@ -480,6 +478,12 @@ export default function Marriage() {
               {cycleInsights && (
                 <div className="bg-white border border-slate-200 p-4 space-y-1">
                   <p className="text-xs text-slate-400">Estimativa de ciclo</p>
+                  {cycleInsights.missedPeriod && (
+                    <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1">
+                      O período previsto para {fmt(cycleInsights.missedPeriod.start)} ainda não foi registrado. Se já
+                      começou, registre a data para as previsões ficarem mais precisas.
+                    </p>
+                  )}
                   <p className="text-sm text-slate-700">
                     Duração média: <span className="font-semibold">{cycleInsights.avgCycleLength} dias</span> · Próximo
                     período: <span className="font-semibold">{fmt(cycleInsights.predictedNext.start)} a {fmt(cycleInsights.predictedNext.end)}</span>

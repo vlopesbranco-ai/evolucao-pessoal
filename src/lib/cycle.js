@@ -1,4 +1,4 @@
-import { localDateStr } from './date'
+import { localDateStr, todayStr } from './date'
 
 // Parametros baseados na literatura:
 // - Janela fertil = 6 dias, os 5 anteriores a ovulacao + o dia da ovulacao
@@ -14,6 +14,10 @@ const LUTEAL_DAYS = 13
 const LUTEAL_SD = 2
 const DEFAULT_CYCLE_SD = 4
 const MAX_RECENT_CYCLES = 6
+// Quantos ciclos projetar a partir do ultimo registro. Antes so o proximo era
+// calculado, entao o calendario ficava vazio nos meses seguintes (e ate no mes
+// atual, quando um periodo previsto passava sem ser registrado).
+const PROJECTED_CYCLES = 8
 
 function daysBetween(a, b) {
   return Math.round((new Date(b) - new Date(a)) / 86400000)
@@ -74,21 +78,41 @@ export function computeCycleInsights(cycleLogs) {
       ? Math.round(realLengths.reduce((a, b) => a + b, 0) / realLengths.length)
       : last.period_length ?? 5
 
-  const predictedStart = addDays(last.cycle_start, avgCycleLength)
-  const predictedEnd = addDays(predictedStart, periodLength - 1)
+  // Projeta varios ciclos a frente, todos a partir do ultimo registro
+  const projections = []
+  for (let k = 1; k <= PROJECTED_CYCLES; k++) {
+    const start = addDays(last.cycle_start, avgCycleLength * k)
+    const ovulation = addDays(start, -LUTEAL_DAYS)
+    const fertileStart = addDays(ovulation, -5)
+    projections.push({
+      k,
+      period: { start, end: addDays(start, periodLength - 1) },
+      ovulation,
+      fertileWindow: { start: fertileStart, end: ovulation },
+      peakWindow: { start: addDays(ovulation, -2), end: ovulation },
+      fertileWindowWide: { start: addDays(fertileStart, -margin), end: addDays(ovulation, margin) },
+    })
+  }
 
-  const ovulation = addDays(predictedStart, -LUTEAL_DAYS)
-  const fertileStart = addDays(ovulation, -5)
+  const today = todayStr()
+  // Proximo periodo: o primeiro previsto que ainda nao terminou
+  const nextPeriod = projections.find((p) => p.period.end >= today) ?? projections[projections.length - 1]
+  // Janela fertil "atual": a primeira cuja faixa ampla ainda nao passou
+  const current = projections.find((p) => p.fertileWindowWide.end >= today) ?? projections[projections.length - 1]
+  // Periodo previsto que ja passou sem registro (as previsoes ficam menos precisas)
+  const missedPeriod = projections[0].period.start < today ? projections[0].period : null
 
   return {
     avgCycleLength,
     cycleSd: Math.round(cycleSd * 10) / 10,
     sampleSize: diffs.length,
     margin,
-    ovulation,
-    predictedNext: { start: predictedStart, end: predictedEnd },
-    fertileWindow: { start: fertileStart, end: ovulation },
-    peakWindow: { start: addDays(ovulation, -2), end: ovulation },
-    fertileWindowWide: { start: addDays(fertileStart, -margin), end: addDays(ovulation, margin) },
+    projections,
+    missedPeriod,
+    ovulation: current.ovulation,
+    predictedNext: nextPeriod.period,
+    fertileWindow: current.fertileWindow,
+    peakWindow: current.peakWindow,
+    fertileWindowWide: current.fertileWindowWide,
   }
 }
