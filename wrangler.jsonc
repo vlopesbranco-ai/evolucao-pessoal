@@ -2,8 +2,19 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "evolucao-pessoal",
   "compatibility_date": "2026-07-12",
+  "main": "worker/index.js",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/mcp", "/oauth/*", "/.well-known/*"]
+  },
+  // Conector do Claude: clientes registrados e codigos de login temporarios
+  "kv_namespaces": [{ "binding": "MCP", "id": "c2ab8ae0e1aa42a0964650924bc6c22a" }],
+  // Valores publicos (a chave anon ja vai no app do navegador). Nada secreto aqui.
+  "vars": {
+    "SUPABASE_URL": "https://svbigzjnaayauzhimvtv.supabase.co",
+    "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN2YmlnempuYWF5YXV6aGltdnR2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM4Mzg0OTgsImV4cCI6MjA5OTQxNDQ5OH0.BDLCnHp12s7zJJQCnlrhG8nb9Sk2XEbvmAGy40hItQk"
+  },
+  "keep_vars": true
 }
