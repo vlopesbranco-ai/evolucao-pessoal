@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import Login from './pages/Login'
+import NewPassword from './pages/NewPassword'
 import Layout from './components/Layout'
 import Dashboard from './pages/Dashboard'
 import Habits from './pages/Habits'
@@ -16,7 +17,9 @@ function RequireAuth({ children }) {
 }
 
 function AppRoutes() {
-  const { user, loading } = useAuth()
+  const { user, loading, recovering } = useAuth()
+
+  if (recovering && user) return <NewPassword />
 
   return (
     <Routes>

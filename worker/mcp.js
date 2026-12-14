@@ -111,7 +111,8 @@ function paginaLogin(p, erro) {
       ocultos +
       '<label>E-mail</label><input type="email" name="email" required autocomplete="username" value="' + escH(p.email || '') + '">' +
       '<label>Senha</label><input type="password" name="senha" required autocomplete="current-password">' +
-      '<button type="submit">Entrar e conectar</button></form></body></html>',
+      '<button type="submit">Entrar e conectar</button>' +
+      '<p style="margin:14px 0 0;font-size:.85rem;text-align:center"><a href="/login" target="_blank" style="color:#4f46e5">Esqueci minha senha</a> (abre o app; depois volte aqui)</p></form></body></html>',
     { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' } },
   )
 }
