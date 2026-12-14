@@ -201,6 +201,7 @@ export default function Habits() {
   const [form, setForm] = useState(emptyForm())
   const [editingId, setEditingId] = useState(null)
   const [editForm, setEditForm] = useState(emptyForm())
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [loading, setLoading] = useState(true)
   const [categoryFilter, setCategoryFilter] = useState('Todas')
 
@@ -298,6 +299,7 @@ export default function Habits() {
   }
 
   function startEdit(habit) {
+    setConfirmDelete(false)
     setEditingId(habit.id)
     setEditForm(habitToForm(habit))
   }
@@ -320,8 +322,11 @@ export default function Habits() {
     load()
   }
 
-  async function archive(habit) {
-    await supabase.from('habits').update({ archived: true }).eq('id', habit.id)
+  // Exclui o hábito de vez; as marcações dele somem junto (ON DELETE CASCADE)
+  async function remove(habitId) {
+    await supabase.from('habits').delete().eq('id', habitId)
+    setEditingId(null)
+    setConfirmDelete(false)
     load()
   }
 
@@ -392,7 +397,25 @@ export default function Habits() {
           <CategoryPicker value={editForm.category} onChange={(c) => setEditForm({ ...editForm, category: c })} />
           <HabitTypeToggle value={editForm.habit_type} onChange={(v) => setEditForm({ ...editForm, habit_type: v })} />
           <SchedulePicker f={editForm} setF={setEditForm} />
-          <div className="flex justify-end gap-2">
+          {confirmDelete ? (
+            <div className="border border-red-200 bg-red-50 p-3 space-y-2">
+              <p className="text-xs text-red-700">
+                Excluir "{habit.name}"? Todo o histórico de marcações dele também será apagado. Não dá para desfazer.
+              </p>
+              <div className="flex justify-end gap-2">
+                <button onClick={() => setConfirmDelete(false)} className="text-xs text-slate-500 px-3 py-2 hover:text-slate-800">
+                  Não
+                </button>
+                <button onClick={() => remove(habit.id)} className="bg-red-600 text-white px-4 py-2 text-xs font-medium hover:bg-red-700">
+                  Sim, excluir
+                </button>
+              </div>
+            </div>
+          ) : (
+          <div className="flex items-center gap-2">
+            <button onClick={() => setConfirmDelete(true)} className="text-xs text-red-600 px-1 py-2 hover:text-red-800 mr-auto">
+              Excluir hábito
+            </button>
             <button onClick={() => setEditingId(null)} className="text-xs text-slate-500 px-3 py-2 hover:text-slate-800">
               Cancelar
             </button>
@@ -403,6 +426,7 @@ export default function Habits() {
               Salvar
             </button>
           </div>
+          )}
         </li>
       )
     }
