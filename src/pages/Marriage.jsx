@@ -33,6 +33,17 @@ const NOTE_CATEGORIES = [
 
 const MONTH_LABELS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 
+// Um coração por registro no dia; a partir de 4 mostra "❤️×4" para caber na célula
+function Hearts({ n, icon }) {
+  if (n > 3)
+    return (
+      <span>
+        {icon}×{n}
+      </span>
+    )
+  return Array.from({ length: n }, (_, k) => <span key={k}>{icon}</span>)
+}
+
 function daysBetween(a, b) {
   return Math.round((new Date(b) - new Date(a)) / 86400000)
 }
@@ -285,6 +296,15 @@ export default function Marriage() {
     return calIntimacyLogsOn(dateStr).some((i) => i.used_protection === null && i.oral)
   }
 
+  // Quantas relações / quantos registros só oral no dia (um coração para cada)
+  function calRegularCountOn(dateStr) {
+    return calIntimacyLogsOn(dateStr).filter((i) => i.used_protection !== null).length
+  }
+
+  function calOralCountOn(dateStr) {
+    return calIntimacyLogsOn(dateStr).filter((i) => i.used_protection === null && i.oral).length
+  }
+
   const calGrid = useMemo(() => {
     const gridStart = new Date(calMonthCursor)
     gridStart.setDate(gridStart.getDate() - gridStart.getDay())
@@ -307,6 +327,24 @@ export default function Marriage() {
     const avgPerWeek = (intimacyLogs.length / totalWeeks).toFixed(1)
     const avgPerMonth = (intimacyLogs.length / totalMonths).toFixed(1)
 
+    // Média/mês fora da menstruação: só conta dias em que ela não estava menstruada
+    // (períodos registrados). Começa quando os dois registros já existiam, porque
+    // antes do primeiro período registrado não dá para saber quais dias descontar.
+    let avgPerMonthNoPeriod = null
+    if (cycleLogs.length) {
+      const ranges = periodRanges(cycleLogs)
+      const firstCycle = ranges.map((r) => r.start).sort()[0]
+      const start = first > firstCycle ? first : firstCycle
+      const end = todayStr()
+      const inPeriod = (d) => ranges.some((r) => d >= r.start && d <= r.end)
+      let freeDays = 0
+      for (let d = start; d <= end; d = localDateStr(new Date(new Date(d + 'T12:00:00').getTime() + 86400000))) {
+        if (!inPeriod(d)) freeDays++
+      }
+      const logsOutside = intimacyLogs.filter((l) => l.occurred_at >= start && !inPeriod(l.occurred_at)).length
+      if (freeDays > 0) avgPerMonthNoPeriod = (logsOutside / Math.max(1, freeDays / 30.44)).toFixed(1)
+    }
+
     let longestGap = 0
     for (let i = 1; i < datesSorted.length; i++) {
       longestGap = Math.max(longestGap, daysBetween(datesSorted[i - 1], datesSorted[i]))
@@ -324,6 +362,7 @@ export default function Marriage() {
     return {
       avgPerWeek,
       avgPerMonth,
+      avgPerMonthNoPeriod,
       longestGap,
       daysSinceLast,
       withProtection,
@@ -335,7 +374,7 @@ export default function Marriage() {
       initiatedKnown,
       total: intimacyLogs.length,
     }
-  }, [intimacyLogs])
+  }, [intimacyLogs, cycleLogs])
 
   const monthlyChartData = useMemo(() => {
     const now = new Date()
@@ -419,7 +458,7 @@ export default function Marriage() {
             <p className="text-sm text-slate-400">Sem registros de intimidade ainda — adicione na aba "Ciclo & Intimidade".</p>
           ) : (
             <>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                 <div className="bg-white border border-slate-200 p-3">
                   <p className="text-xs text-slate-400">Média/semana</p>
                   <p className="text-xl font-semibold text-slate-900">{stats.avgPerWeek}</p>
@@ -428,6 +467,12 @@ export default function Marriage() {
                   <p className="text-xs text-slate-400">Média/mês</p>
                   <p className="text-xl font-semibold text-slate-900">{stats.avgPerMonth}</p>
                 </div>
+                {stats.avgPerMonthNoPeriod !== null && (
+                  <div className="bg-white border border-slate-200 p-3">
+                    <p className="text-xs text-slate-400">Média/mês sem menstruação</p>
+                    <p className="text-xl font-semibold text-slate-900">{stats.avgPerMonthNoPeriod}</p>
+                  </div>
+                )}
                 <div className="bg-white border border-slate-200 p-3">
                   <p className="text-xs text-slate-400">Maior intervalo</p>
                   <p className="text-xl font-semibold text-slate-900">{stats.longestGap}d</p>
@@ -550,8 +595,10 @@ export default function Marriage() {
                 const periodStatus = calPeriodOn(dateStr)
                 const fertile = calFertileOn(dateStr)
                 const margin = calMarginOn(dateStr)
-                const regularIntimacy = calRegularIntimacyOn(dateStr)
-                const oralOnly = calOralOnlyOn(dateStr)
+                const regularCount = calRegularCountOn(dateStr)
+                const oralCount = calOralCountOn(dateStr)
+                const regularIntimacy = regularCount > 0
+                const oralOnly = oralCount > 0
 
                 let bg = 'bg-transparent'
                 let textColor = inMonth ? 'text-slate-700' : 'text-slate-300'
@@ -587,8 +634,8 @@ export default function Marriage() {
                     <span>{date.getDate()}</span>
                     {(regularIntimacy || oralOnly) && (
                       <span className="absolute bottom-0.5 flex gap-0.5 text-[9px] leading-none">
-                        {regularIntimacy && <span>❤️</span>}
-                        {oralOnly && <span>💜</span>}
+                        {regularIntimacy && <Hearts n={regularCount} icon="❤️" />}
+                        {oralOnly && <Hearts n={oralCount} icon="💜" />}
                       </span>
                     )}
                   </button>
