@@ -9,7 +9,7 @@
 // Áreas expostas: tarefas, hábitos, lembretes, agenda, datas importantes e finanças.
 // A área do casamento (ciclo, humor, intimidade, notas) fica de fora de propósito.
 
-import { PERIODS, consistency, groupLogs, isExpectedOn, isPaused, weekCount } from '../src/lib/habits.js'
+import { PERIODS, groupLogs, isExpectedOn, isPaused, weekProgress } from '../src/lib/habits.js'
 const enc = new TextEncoder()
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const aleatorio = (n = 32) => b64u(crypto.getRandomValues(new Uint8Array(n)))
@@ -261,7 +261,7 @@ const FERRAMENTAS = [
     name: 'habitos',
     title: 'Hábitos e progresso',
     description:
-      'Lista os hábitos em foco (com bloco do dia, meta, histórico recente e constância dos últimos 7 dias) e os pausados. Dia sem registro não é sucesso nem falha confirmada, inclusive nos de "evitar".',
+      'Lista os hábitos em foco (com bloco do dia, meta, histórico recente e progresso da semana, de domingo a sábado) e os pausados. Dia sem registro não é sucesso nem falha confirmada, inclusive nos de "evitar".',
     inputSchema: { type: 'object', properties: { dias: { type: 'integer', description: 'Quantos dias de histórico (padrão 7)', minimum: 1, maximum: 30 } } },
     annotations: LEITURA,
   },
@@ -388,6 +388,10 @@ const linhaTarefa = (t, h) => {
 }
 
 const CAMPOS_HABITO = 'id,name,category,habit_type,days_of_week,times_per_week,period,goal,paused_on,started_on'
+const semanaDe = (x, marcados, h) => {
+  const s = weekProgress(x, marcados, h)
+  return s.done + ' de ' + s.total
+}
 const rotulo = (x) => (x.habit_type === 'avoid' ? 'resistiu' : 'feito')
 
 async function carregarHabitos(sb, desde) {
@@ -421,7 +425,7 @@ async function usarFerramenta(env, nome, a, user) {
       return (
         '- ' + (st ? '✓ ' + rotulo(x) : '○ em aberto') + ' · ' + x.name +
         (x.habit_type === 'avoid' ? ' (evitar)' : '') + (bloco ? ' · ' + bloco.label.toLowerCase() : '') +
-        (x.times_per_week ? ' (' + weekCount(porHabito[x.id], h) + '/' + x.times_per_week + ' na semana)' : '') +
+        ' (' + semanaDe(x, porHabito[x.id], h) + ' na semana)' +
         (!st && x.goal ? ' · meta: ' + x.goal : '')
       )
     }
@@ -482,10 +486,7 @@ async function usarFerramenta(env, nome, a, user) {
         .map((x) => {
           const f = porHabito[x.id] || {}
           const tira = datas.map((d) => f[d] ? '✓' : isExpectedOn(x, d) ? '·' : ' ').join('')
-          const c = consistency(x, f, h)
-          const extra = x.times_per_week
-            ? ' · semana: ' + weekCount(f, h) + '/' + x.times_per_week
-            : ' · constância: ' + (c.total ? c.done + ' de ' + c.total + (c.total === 1 ? ' dia' : ' dias') : 'começando')
+          const extra = ' · semana: ' + semanaDe(x, f, h)
           return '- ' + x.name + (x.habit_type === 'avoid' ? ' (evitar)' : '') + ' · ' + agendaHabito(x) + (x.goal ? ' · meta: ' + x.goal : '') + '\n  ' + tira + extra
         })
         .join('\n') +
@@ -501,8 +502,6 @@ async function usarFerramenta(env, nome, a, user) {
     const { item, erro } = escolher(habitos, String(a.habito || ''), 'name', 'o hábito')
     if (erro) return erro
     if (isPaused(item)) return '"' + item.name + '" está pausado. Para voltar a registrar, retome o hábito no app.'
-    if (item.started_on && data < item.started_on) return '"' + item.name + '" (re)começou em ' + dBR(item.started_on) + '; dias anteriores não são cobrados.'
-    if (!isExpectedOn(item, data)) return '"' + item.name + '" não está programado para ' + SEMANA[diaSemana(data)] + ' (' + agendaHabito(item) + ').'
     const ja = await sb.get('habit_logs?select=id&habit_id=eq.' + item.id + '&log_date=eq.' + data)
     if (a.desmarcar) {
       if (!ja.length) return '"' + item.name + '" já estava desmarcado em ' + dBR(data) + '.'

@@ -4,7 +4,7 @@ import { Bell, CalendarDays, Check, ChevronDown, ChevronUp, Heart } from 'lucide
 import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useHabits } from '../lib/useHabits'
-import { consistency, isExpectedOn, isFlexible, weekCount, weekday } from '../lib/habits'
+import { isExpectedOn, weekProgress, weekday } from '../lib/habits'
 import { BLOCKS, periodAt } from '../lib/periodStyle'
 import { daysLate, effectiveDueDate, localDateStr, todayStr } from '../lib/date'
 import { MOODS, nextOccurrence } from '../lib/marriage'
@@ -60,12 +60,8 @@ function CheckDot({ done }) {
 function HabitRow({ habit, marked, today, onToggle }) {
   const done = !!marked?.[today]
   const avoid = habit.habit_type === 'avoid'
-  const { done: count, total } = consistency(habit, marked, today)
-  const progress = isFlexible(habit)
-    ? `${weekCount(marked, today)} de ${habit.times_per_week} na semana`
-    : total
-    ? `${count} de ${total} ${total === 1 ? 'dia' : 'dias'}`
-    : 'começando hoje'
+  const week = weekProgress(habit, marked, today)
+  const progress = `${week.done} de ${week.total} na semana`
 
   return (
     <li>

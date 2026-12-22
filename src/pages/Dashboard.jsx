@@ -101,7 +101,8 @@ export default function Evolution() {
           const before = isPaused(h) ? iso < h.paused_on : iso < h.started_on
           return before && datesWithLogs.has(iso) && isScheduledOn(h, iso)
         }).length
-        heatmap[iso] = { completed: doneByDate[iso] ?? 0, total }
+        const completed = doneByDate[iso] ?? 0
+        heatmap[iso] = { completed, total: Math.max(total, completed) }
       }
       setHeatmapData(heatmap)
 

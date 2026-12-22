@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { todayStr } from './date'
-import { FOCUS_LIMIT, addDays, groupLogs, isPaused } from './habits'
+import { FOCUS_LIMIT, WEEKS_BACK, addDays, groupLogs, isPaused } from './habits'
 
 // Hábitos e respostas recentes, com as gravações usadas em Hoje e em Hábitos.
 export function useHabits() {
@@ -15,7 +15,7 @@ export function useHabits() {
   const load = useCallback(async () => {
     const [h, l] = await Promise.all([
       supabase.from('habits').select('*').eq('archived', false).order('created_at', { ascending: true }),
-      supabase.from('habit_logs').select('habit_id, log_date').gte('log_date', addDays(todayStr(), -14)),
+      supabase.from('habit_logs').select('habit_id, log_date').gte('log_date', addDays(todayStr(), -7 * (WEEKS_BACK + 1))),
     ])
     if (h.error || l.error) {
       setError('Não consegui carregar os hábitos. Confira a conexão e abra a tela de novo.')

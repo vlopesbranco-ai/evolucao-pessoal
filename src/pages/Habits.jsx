@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Check, Plus, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 import { todayStr } from '../lib/date'
-import { FOCUS_LIMIT, PERIODS, addDays, consistency, isExpectedOn, isFlexible, isPaused, weekCount, weekday } from '../lib/habits'
+import { FOCUS_LIMIT, PERIODS, WEEKS_BACK, addDays, isExpectedOn, isFlexible, isPaused, weekDays, weekProgress, weekday } from '../lib/habits'
 import { useHabits } from '../lib/useHabits'
 import { BLOCKS, blockOf } from '../lib/periodStyle'
 
@@ -211,12 +211,14 @@ function dayLabel(iso) {
   return new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' })
 }
 
+const shortDate = (iso) => iso.slice(8) + '/' + iso.slice(5, 7)
+
 // Um quadradinho por dia: cheio = marcado, contorno = hoje em aberto,
-// claro = sem marcação, vazio = não programado.
-function dayCellClass(done, expected, isToday) {
+// claro = sem marcação, bem claro = dia que não era esperado.
+function dayCellClass(done, expected, iso, today) {
   if (done) return 'bg-slate-900 text-white'
-  if (!expected) return 'bg-transparent'
-  return isToday ? 'border-2 border-slate-900/70' : 'bg-white/60'
+  if (iso === today) return 'border-2 border-slate-900/70'
+  return expected ? 'bg-white/70' : 'bg-white/30'
 }
 
 export default function Habits() {
@@ -228,7 +230,8 @@ export default function Habits() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [showPaused, setShowPaused] = useState(false)
   const today = todayStr()
-  const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6))
+  const [weeksBack, setWeeksBack] = useState(0)
+  const week = weekDays(addDays(today, -7 * weeksBack))
 
   async function addHabit(e) {
     e.preventDefault()
@@ -282,10 +285,8 @@ export default function Habits() {
   }
 
   function score(habit) {
-    const statuses = doneByHabit[habit.id]
-    if (isFlexible(habit)) return `${weekCount(statuses, today)} de ${habit.times_per_week}`
-    const { done, total } = consistency(habit, statuses, today)
-    return total ? `${done} de ${total}` : 'novo'
+    const { done, total } = weekProgress(habit, doneByHabit[habit.id], week[0])
+    return total ? `${done} de ${total}` : ''
   }
 
   function renderEditor(habit) {
@@ -360,18 +361,18 @@ export default function Habits() {
             return (
               <button
                 key={iso}
-                disabled={!expected}
+                disabled={iso > today}
                 onClick={() => toggle(habit, iso)}
                 aria-label={`${habit.name}, ${dayLabel(iso)}`}
                 aria-pressed={done}
-                className="flex flex-col items-center gap-1 py-1 text-[13px] font-semibold text-slate-700"
+                className={`flex flex-col items-center gap-1 py-1 text-[13px] font-semibold text-slate-700 ${iso > today ? 'opacity-50' : ''}`}
               >
                 <span
-                  className={`w-full h-9 rounded-lg flex items-center justify-center ${dayCellClass(done, expected, iso === today)}`}
+                  className={`w-full h-9 rounded-lg flex items-center justify-center ${dayCellClass(done, expected, iso, today)}`}
                 >
                   {done && <Check size={16} strokeWidth={3} aria-hidden="true" />}
                 </span>
-                {WEEKDAYS[weekday(iso)].label}
+                <span className={iso === today ? 'underline underline-offset-4 decoration-2 text-slate-900' : ''}>{WEEKDAYS[weekday(iso)].label}</span>
               </button>
             )
           })}
@@ -381,7 +382,6 @@ export default function Habits() {
   }
 
   const ordered = BLOCKS.flatMap((b) => focus.filter((h) => blockOf(h) === b))
-  const anyAnswer = focus.some((h) => week.some((d) => doneByHabit[h.id]?.[d]))
 
   return (
     <div className="h-full overflow-y-auto safe-scroll py-5 space-y-3.5">
@@ -430,11 +430,32 @@ export default function Habits() {
           {focus.length === 0 && !error && (
             <p className="rounded-3xl bg-slate-50 p-5 text-slate-600">Nenhum hábito em foco. Toque em "+" ou retome um dos pausados.</p>
           )}
+          {focus.length > 0 && (
+            <div className="flex items-center justify-between rounded-2xl bg-slate-100">
+              <button
+                onClick={() => setWeeksBack(weeksBack + 1)}
+                disabled={weeksBack >= WEEKS_BACK}
+                aria-label="Semana anterior"
+                className="w-12 h-12 flex items-center justify-center disabled:text-slate-300"
+              >
+                <ChevronLeft size={22} />
+              </button>
+              <p className="font-semibold text-slate-900" aria-live="polite">
+                {weeksBack === 0 ? 'Esta semana' : weeksBack === 1 ? 'Semana passada' : `${shortDate(week[0])} a ${shortDate(week[6])}`}
+              </p>
+              <button
+                onClick={() => setWeeksBack(weeksBack - 1)}
+                disabled={weeksBack === 0}
+                aria-label="Próxima semana"
+                className="w-12 h-12 flex items-center justify-center disabled:text-slate-300"
+              >
+                <ChevronRight size={22} />
+              </button>
+            </div>
+          )}
           <ul className="space-y-3.5">{ordered.map(renderCard)}</ul>
           {focus.length > 0 && (
-            <p className="px-1 text-sm text-slate-500">
-              {anyAnswer ? 'Toque em um dia para marcar ou desmarcar.' : 'Toque em um dia para marcar.'}
-            </p>
+            <p className="px-1 text-sm text-slate-500">Toque em qualquer dia que passou para marcar ou desmarcar.</p>
           )}
 
           {paused.length > 0 && (

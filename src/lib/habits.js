@@ -2,6 +2,7 @@
 // Só trabalha com datas 'AAAA-MM-DD', para não depender do fuso de quem chama.
 
 export const FOCUS_LIMIT = 5
+export const WEEKS_BACK = 12 // até onde dá para voltar na tela Hábitos
 
 export const PERIODS = [
   { value: 'manha', label: 'Manhã' },
@@ -27,28 +28,31 @@ export function isExpectedOn(habit, iso) {
   return !isPaused(habit) && (!habit.started_on || iso >= habit.started_on) && isScheduledOn(habit, iso)
 }
 
-// Constância: cumpridos / esperados nos últimos `days` dias.
-// Dia sem registro conta como esperado, menos hoje, que ainda está em aberto.
+// Constância: marcados / esperados nos últimos `days` dias. Dia marcado sempre
+// conta, mesmo fora da programação. Hoje, sem marcação, ainda está em aberto.
 export function consistency(habit, done = {}, today, days = 7) {
   let count = 0
   let expected = 0
   for (let i = 0; i < days; i++) {
     const iso = addDays(today, -i)
-    if (!isExpectedOn(habit, iso)) continue
-    if (iso === today && !done[iso]) continue
-    expected++
     if (done[iso]) count++
+    if (done[iso] || (isExpectedOn(habit, iso) && iso !== today)) expected++
   }
   if (isFlexible(habit)) expected = Math.max(count, Math.round((expected * habit.times_per_week) / 7))
   return { done: count, total: expected, pct: expected ? Math.round((count / expected) * 100) : null }
 }
 
-// Vezes cumpridas na semana do dia informado (hábitos "Nx por semana")
-export function weekCount(done = {}, iso) {
-  const start = weekStart(iso)
-  let n = 0
-  for (let i = 0; i < 7; i++) if (done[addDays(start, i)]) n++
-  return n
+// Domingo a sábado da semana do dia informado
+export const weekDays = (iso) => Array.from({ length: 7 }, (_, i) => addDays(weekStart(iso), i))
+
+// Marcados na semana do dia informado e quantos a semana pede (inclui os dias por vir)
+export function weekProgress(habit, done = {}, iso) {
+  const days = weekDays(iso)
+  const count = days.filter((d) => done[d]).length
+  const target = isFlexible(habit)
+    ? Math.max(count, habit.times_per_week)
+    : days.filter((d) => done[d] || isExpectedOn(habit, d)).length
+  return { done: count, total: target }
 }
 
 // Dias programados seguidos marcados. Dia sem marcação quebra, inclusive nos de evitar.
@@ -57,10 +61,9 @@ export function streak(habit, done = {}, today, max = 112) {
   let n = 0
   for (let i = 0; i < max; i++) {
     const iso = addDays(today, -i)
-    if (habit.started_on && iso < habit.started_on) break
-    if (!isScheduledOn(habit, iso)) continue
     if (done[iso]) n++
-    else if (iso !== today) break
+    else if (habit.started_on && iso < habit.started_on) break
+    else if (isScheduledOn(habit, iso) && iso !== today) break
   }
   return n
 }
