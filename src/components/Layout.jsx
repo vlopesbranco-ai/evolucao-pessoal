@@ -1,9 +1,9 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { Home, ListChecks, Heart, CalendarDays, Bookmark, LogOut } from 'lucide-react'
+import { Sun, ListChecks, Heart, CalendarDays, Bookmark, LogOut } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 
 const links = [
-  { to: '/', label: 'Painel', end: true, icon: Home },
+  { to: '/', label: 'Hoje', end: true, icon: Sun },
   { to: '/habitos', label: 'Hábitos', icon: ListChecks },
   { to: '/casamento', label: 'Casamento', icon: Heart },
   { to: '/calendario', label: 'Agenda', icon: CalendarDays },
@@ -14,14 +14,14 @@ export default function Layout() {
   const { signOut, user } = useAuth()
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-slate-50">
+    <div className="h-full flex flex-col overflow-hidden bg-white">
       <header
-        className="shrink-0 bg-white border-b border-slate-200"
+        className="shrink-0 bg-white"
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
         <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="w-7 h-7 bg-brand-600 text-white flex items-center justify-center text-xs font-semibold">
+            <span className="w-8 h-8 rounded-xl bg-brand-600 text-white flex items-center justify-center text-sm font-bold">
               E
             </span>
             <span className="font-semibold text-slate-900 tracking-tight">Evolução Pessoal</span>
@@ -30,7 +30,7 @@ export default function Layout() {
             <span className="text-xs text-slate-400 hidden sm:inline">{user?.email}</span>
             <button
               onClick={signOut}
-              className="text-slate-400 hover:text-slate-800 active:bg-slate-100 transition-colors p-2 hover:bg-slate-100"
+              className="text-slate-500 hover:text-slate-800 active:bg-slate-100 transition-colors p-2 hover:bg-slate-100"
               aria-label="Sair"
             >
               <LogOut size={18} />
@@ -62,12 +62,12 @@ export default function Layout() {
               >
                 {({ isActive }) => (
                   <span
-                    className={`w-full flex flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] transition-colors ${
-                      isActive ? 'bg-brand-50 text-brand-600' : 'text-slate-400 active:bg-slate-100'
+                    className={`w-full flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-2xl text-[13px] transition-colors ${
+                      isActive ? 'bg-brand-50 text-brand-700' : 'text-slate-500 active:bg-slate-100'
                     }`}
                   >
                     <Icon size={20} strokeWidth={isActive ? 2.4 : 1.8} />
-                    <span className={isActive ? 'font-medium' : ''}>{l.label}</span>
+                    <span className={isActive ? 'font-bold' : 'font-medium'}>{l.label}</span>
                   </span>
                 )}
               </NavLink>

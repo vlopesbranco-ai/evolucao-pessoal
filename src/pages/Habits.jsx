@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Plus, X } from 'lucide-react'
+import { useState } from 'react'
+import { Check, Plus, X } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
-import { useAuth } from '../context/AuthContext'
-import { todayStr, localDateStr } from '../lib/date'
+import { todayStr } from '../lib/date'
+import { FOCUS_LIMIT, PERIODS, addDays, consistency, isExpectedOn, isFlexible, isPaused, weekCount, weekday } from '../lib/habits'
+import { useHabits } from '../lib/useHabits'
+import { BLOCKS, blockOf } from '../lib/periodStyle'
 
 const WEEKDAYS = [
   { value: 0, label: 'D' },
@@ -16,41 +18,8 @@ const WEEKDAYS = [
 
 const SUGGESTED_CATEGORIES = ['Saúde', 'Alimentação', 'Trabalho', 'Casamento', 'Filha', 'Financeiro', 'Estudo', 'Pessoal']
 
-function isFlexible(habit) {
-  return !!habit.times_per_week
-}
-
-function isScheduledToday(habit) {
-  if (isFlexible(habit)) return true
-  if (!habit.days_of_week || habit.days_of_week.length === 0) return true
-  return habit.days_of_week.includes(new Date().getDay())
-}
-
-// Marcador de conclusão do dia: começa vermelho e vai passando por amarelo
-// até verde conforme os hábitos programados pra hoje vão sendo marcados.
-function pctBucket(done, total) {
-  if (!total) return null
-  const pct = (done / total) * 100
-  if (pct < 50) return { dot: 'bg-red-500', badge: 'bg-red-50 text-red-600 border-red-200' }
-  if (pct < 80) return { dot: 'bg-amber-500', badge: 'bg-amber-50 text-amber-600 border-amber-200' }
-  return { dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-600 border-emerald-200' }
-}
-
-function isScheduledOn(habit, date) {
-  if (isFlexible(habit)) return true
-  if (!habit.days_of_week || habit.days_of_week.length === 0) return true
-  return habit.days_of_week.includes(date.getDay())
-}
-
-function startOfWeek(date) {
-  const d = new Date(date)
-  d.setHours(0, 0, 0, 0)
-  d.setDate(d.getDate() - d.getDay())
-  return d
-}
-
 function emptyForm() {
-  return { name: '', category: '', habit_type: 'build', scheduleMode: 'daily', days_of_week: [], times_per_week: 3 }
+  return { name: '', category: '', habit_type: 'build', scheduleMode: 'daily', days_of_week: [], times_per_week: 3, period: '', goal: '' }
 }
 
 function habitToForm(habit) {
@@ -62,6 +31,8 @@ function habitToForm(habit) {
     scheduleMode,
     days_of_week: habit.days_of_week ?? [],
     times_per_week: habit.times_per_week ?? 3,
+    period: habit.period ?? '',
+    goal: habit.goal ?? '',
   }
 }
 
@@ -72,6 +43,8 @@ function formToPayload(form) {
     habit_type: form.habit_type,
     days_of_week: form.scheduleMode === 'days' && form.days_of_week.length ? form.days_of_week : null,
     times_per_week: form.scheduleMode === 'weekly' ? form.times_per_week : null,
+    period: form.period || null,
+    goal: form.habit_type === 'build' ? form.goal.trim() || null : null,
   }
 }
 
@@ -190,112 +163,88 @@ function HabitTypeToggle({ value, onChange }) {
   )
 }
 
+function PeriodPicker({ value, onChange }) {
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full border border-slate-300 px-3 py-2 text-sm bg-white"
+      aria-label="Bloco do dia"
+    >
+      <option value="">Qualquer hora</option>
+      {PERIODS.map((p) => (
+        <option key={p.value} value={p.value}>
+          {p.label}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+function HabitFields({ f, setF, autoFocus }) {
+  return (
+    <>
+      <input
+        value={f.name}
+        onChange={(e) => setF({ ...f, name: e.target.value })}
+        placeholder="Nome (ex: Leitura, Academia)"
+        className="w-full border border-slate-300 px-3 py-2 text-sm"
+        autoFocus={autoFocus}
+      />
+      <HabitTypeToggle value={f.habit_type} onChange={(v) => setF({ ...f, habit_type: v })} />
+      {f.habit_type === 'build' && (
+        <input
+          value={f.goal}
+          onChange={(e) => setF({ ...f, goal: e.target.value })}
+          placeholder="Meta (ex: 5 minutos, 2 páginas)"
+          className="w-full border border-slate-300 px-3 py-2 text-sm"
+        />
+      )}
+      <PeriodPicker value={f.period} onChange={(p) => setF({ ...f, period: p })} />
+      <SchedulePicker f={f} setF={setF} />
+      <CategoryPicker value={f.category} onChange={(c) => setF({ ...f, category: c })} />
+    </>
+  )
+}
+
+function dayLabel(iso) {
+  return new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' })
+}
+
+// Um quadradinho por dia: cheio = marcado, contorno = hoje em aberto,
+// claro = sem marcação, vazio = não programado.
+function dayCellClass(done, expected, isToday) {
+  if (done) return 'bg-slate-900 text-white'
+  if (!expected) return 'bg-transparent'
+  return isToday ? 'border-2 border-slate-900/70' : 'bg-white/60'
+}
+
 export default function Habits() {
-  const { user } = useAuth()
-  const [habits, setHabits] = useState([])
-  const [logsByDate, setLogsByDate] = useState({})
-  const [selectedDate, setSelectedDate] = useState(todayStr())
-  const [streaks, setStreaks] = useState({})
-  const [weeklyProgress, setWeeklyProgress] = useState({})
+  const { user, focus, paused, focusFull, doneByHabit, loading, error, write, toggle } = useHabits()
   const [showAddForm, setShowAddForm] = useState(false)
   const [form, setForm] = useState(emptyForm())
   const [editingId, setEditingId] = useState(null)
   const [editForm, setEditForm] = useState(emptyForm())
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const [categoryFilter, setCategoryFilter] = useState('Todas')
-
-  async function load() {
-    setLoading(true)
-    const { data: habitsData } = await supabase
-      .from('habits')
-      .select('*')
-      .eq('archived', false)
-      .order('created_at', { ascending: true })
-
-    const { data: logsData } = await supabase
-      .from('habit_logs')
-      .select('habit_id, log_date')
-      .order('log_date', { ascending: false })
-
-    setHabits(habitsData ?? [])
-
-    const byDate = {}
-    for (const log of logsData ?? []) {
-      if (!byDate[log.log_date]) byDate[log.log_date] = new Set()
-      byDate[log.log_date].add(log.habit_id)
-    }
-    setLogsByDate(byDate)
-
-    const byHabit = {}
-    for (const log of logsData ?? []) {
-      if (!byHabit[log.habit_id]) byHabit[log.habit_id] = new Set()
-      byHabit[log.habit_id].add(log.log_date)
-    }
-
-    const weekStart = localDateStr(startOfWeek(new Date()))
-    const weekEnd = localDateStr(new Date(startOfWeek(new Date()).getTime() + 6 * 86400000))
-
-    const streakMap = {}
-    const weeklyMap = {}
-    for (const habit of habitsData ?? []) {
-      const dates = byHabit[habit.id] ?? new Set()
-
-      if (isFlexible(habit)) {
-        let count = 0
-        for (const d of dates) {
-          if (d >= weekStart && d <= weekEnd) count++
-        }
-        weeklyMap[habit.id] = count
-        continue
-      }
-
-      let streak = 0
-      let cursor = new Date()
-      if (!dates.has(todayStr()) && isScheduledToday(habit)) cursor.setDate(cursor.getDate() - 1)
-      for (let i = 0; i < 400; i++) {
-        const dateStr = localDateStr(cursor)
-        if (isScheduledOn(habit, cursor)) {
-          if (dates.has(dateStr)) {
-            streak++
-          } else {
-            break
-          }
-        }
-        cursor.setDate(cursor.getDate() - 1)
-      }
-      streakMap[habit.id] = streak
-    }
-    setStreaks(streakMap)
-    setWeeklyProgress(weeklyMap)
-    setLoading(false)
-  }
-
-  useEffect(() => {
-    load()
-    function msUntilNextMidnight() {
-      const now = new Date()
-      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5)
-      return next - now
-    }
-    let timeoutId
-    function scheduleReload() {
-      timeoutId = setTimeout(() => {
-        load()
-        scheduleReload()
-      }, msUntilNextMidnight())
-    }
-    scheduleReload()
-    return () => clearTimeout(timeoutId)
-  }, [])
+  const [showPaused, setShowPaused] = useState(false)
+  const today = todayStr()
+  const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6))
 
   async function addHabit(e) {
     e.preventDefault()
     if (!form.name.trim()) return
-    await supabase.from('habits').insert({ user_id: user.id, ...formToPayload(form) })
+    const ok = await write(
+      supabase.from('habits').insert({
+        user_id: user.id,
+        ...formToPayload(form),
+        started_on: today,
+        paused_on: focusFull ? today : null,
+      })
+    )
+    if (!ok) return
+    if (focusFull) setShowPaused(true)
     setForm(emptyForm())
     setShowAddForm(false)
-    load()
   }
 
   function startEdit(habit) {
@@ -306,296 +255,229 @@ export default function Habits() {
 
   async function saveEdit(habitId) {
     if (!editForm.name.trim()) return
-    await supabase.from('habits').update(formToPayload(editForm)).eq('id', habitId)
-    setEditingId(null)
-    load()
+    if (await write(supabase.from('habits').update(formToPayload(editForm)).eq('id', habitId))) setEditingId(null)
   }
 
-  async function toggleForDate(habit, dateStr) {
-    const doneSet = logsByDate[dateStr] ?? new Set()
-    const done = doneSet.has(habit.id)
-    if (done) {
-      await supabase.from('habit_logs').delete().eq('habit_id', habit.id).eq('log_date', dateStr)
-    } else {
-      await supabase.from('habit_logs').insert({ habit_id: habit.id, user_id: user.id, log_date: dateStr })
-    }
-    load()
+  async function pause(habit) {
+    if (await write(supabase.from('habits').update({ paused_on: today }).eq('id', habit.id))) setEditingId(null)
+  }
+
+  // Retomar zera a cobrança: a contagem recomeça hoje, o histórico fica.
+  function resume(habit) {
+    return write(supabase.from('habits').update({ paused_on: null, started_on: today }).eq('id', habit.id))
   }
 
   // Exclui o hábito de vez; as marcações dele somem junto (ON DELETE CASCADE)
   async function remove(habitId) {
-    await supabase.from('habits').delete().eq('id', habitId)
-    setEditingId(null)
-    setConfirmDelete(false)
-    load()
+    if (await write(supabase.from('habits').delete().eq('id', habitId))) {
+      setEditingId(null)
+      setConfirmDelete(false)
+    }
   }
 
   function daysLabel(habit) {
-    if (isFlexible(habit)) return `${habit.times_per_week}x/semana`
-    if (!habit.days_of_week || habit.days_of_week.length === 0) return 'todo dia'
-    return habit.days_of_week.map((d) => WEEKDAYS[d].label).join(' ')
+    if (isFlexible(habit)) return `${habit.times_per_week} vezes por semana`
+    if (!habit.days_of_week || habit.days_of_week.length % 7 === 0) return 'todo dia'
+    return habit.days_of_week.map((d) => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][d]).join(', ')
   }
 
-  const categories = useMemo(() => {
-    const set = new Set(habits.map((h) => h.category?.trim()).filter(Boolean))
-    return ['Todas', ...Array.from(set).sort(), 'Sem categoria']
-  }, [habits])
+  function score(habit) {
+    const statuses = doneByHabit[habit.id]
+    if (isFlexible(habit)) return `${weekCount(statuses, today)} de ${habit.times_per_week}`
+    const { done, total } = consistency(habit, statuses, today)
+    return total ? `${done} de ${total}` : 'novo'
+  }
 
-  const filteredHabits = useMemo(() => {
-    if (categoryFilter === 'Todas') return habits
-    if (categoryFilter === 'Sem categoria') return habits.filter((h) => !h.category)
-    return habits.filter((h) => h.category === categoryFilter)
-  }, [habits, categoryFilter])
-
-  const grouped = useMemo(() => {
-    const groups = {}
-    for (const habit of filteredHabits) {
-      const key = habit.category?.trim() || 'Sem categoria'
-      if (!groups[key]) groups[key] = []
-      groups[key].push(habit)
-    }
-    return Object.entries(groups).sort(([a], [b]) => {
-      if (a === 'Sem categoria') return 1
-      if (b === 'Sem categoria') return -1
-      return a.localeCompare(b)
-    })
-  }, [filteredHabits])
-
-  const todayProgress = useMemo(() => {
-    const doneSet = logsByDate[todayStr()] ?? new Set()
-    const scheduled = habits.filter((h) => isScheduledToday(h))
-    const done = scheduled.filter((h) => doneSet.has(h.id)).length
-    return { done, total: scheduled.length }
-  }, [habits, logsByDate])
-
-  const recentDays = useMemo(() => {
-    const days = []
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date()
-      d.setDate(d.getDate() - i)
-      days.push(d)
-    }
-    return days
-  }, [])
-  const todayBucket = pctBucket(todayProgress.done, todayProgress.total)
-
-  function renderHabitRow(habit) {
-    const doneSet = logsByDate[selectedDate] ?? new Set()
-    const done = doneSet.has(habit.id)
-    const isToday = selectedDate === todayStr()
-    const scheduledToday = isScheduledOn(habit, new Date(selectedDate + 'T00:00:00'))
-    const isEditing = editingId === habit.id
-
-    if (isEditing) {
-      return (
-        <li key={habit.id} className="bg-white border border-slate-300 p-3 space-y-3">
-          <input
-            value={editForm.name}
-            onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-            className="w-full border border-slate-300 px-3 py-2 text-sm"
-          />
-          <CategoryPicker value={editForm.category} onChange={(c) => setEditForm({ ...editForm, category: c })} />
-          <HabitTypeToggle value={editForm.habit_type} onChange={(v) => setEditForm({ ...editForm, habit_type: v })} />
-          <SchedulePicker f={editForm} setF={setEditForm} />
-          {confirmDelete ? (
-            <div className="border border-red-200 bg-red-50 p-3 space-y-2">
-              <p className="text-xs text-red-700">
-                Excluir "{habit.name}"? Todo o histórico de marcações dele também será apagado. Não dá para desfazer.
-              </p>
-              <div className="flex justify-end gap-2">
-                <button onClick={() => setConfirmDelete(false)} className="text-xs text-slate-500 px-3 py-2 hover:text-slate-800">
-                  Não
-                </button>
-                <button onClick={() => remove(habit.id)} className="bg-red-600 text-white px-4 py-2 text-xs font-medium hover:bg-red-700">
-                  Sim, excluir
-                </button>
-              </div>
+  function renderEditor(habit) {
+    return (
+      <li key={habit.id} className="bg-slate-50 rounded-3xl p-4 space-y-3">
+        <HabitFields f={editForm} setF={setEditForm} />
+        {confirmDelete ? (
+          <div className="rounded-2xl bg-red-50 p-3 space-y-2">
+            <p className="text-sm text-red-700">
+              Excluir "{habit.name}"? Todo o histórico de marcações dele também será apagado. Não dá para desfazer.
+              Pausar guarda o histórico.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setConfirmDelete(false)} className="min-h-11 px-3 text-sm text-slate-600">
+                Não
+              </button>
+              <button onClick={() => remove(habit.id)} className="min-h-11 bg-red-700 text-white px-4 text-sm font-semibold">
+                Sim, excluir
+              </button>
             </div>
-          ) : (
-          <div className="flex items-center gap-2">
-            <button onClick={() => setConfirmDelete(true)} className="text-xs text-red-600 px-1 py-2 hover:text-red-800 mr-auto">
-              Excluir hábito
+          </div>
+        ) : (
+          <div className="flex items-center gap-1">
+            <button onClick={() => setConfirmDelete(true)} className="min-h-11 px-1 text-sm text-red-700">
+              Excluir
             </button>
-            <button onClick={() => setEditingId(null)} className="text-xs text-slate-500 px-3 py-2 hover:text-slate-800">
+            {!isPaused(habit) && (
+              <button onClick={() => pause(habit)} className="min-h-11 px-3 text-sm text-slate-700">
+                Pausar
+              </button>
+            )}
+            <button onClick={() => setEditingId(null)} className="ml-auto min-h-11 px-3 text-sm text-slate-600">
               Cancelar
             </button>
-            <button
-              onClick={() => saveEdit(habit.id)}
-              className="bg-brand-600 text-white px-4 py-2 text-xs font-medium hover:bg-brand-700"
-            >
+            <button onClick={() => saveEdit(habit.id)} className="min-h-11 bg-brand-600 text-white px-4 text-sm font-semibold hover:bg-brand-700">
               Salvar
             </button>
           </div>
-          )}
-        </li>
-      )
-    }
+        )}
+      </li>
+    )
+  }
+
+  function renderCard(habit) {
+    if (editingId === habit.id) return renderEditor(habit)
+    const block = blockOf(habit)
+    const marked = doneByHabit[habit.id]
 
     return (
-      <li
-        key={habit.id}
-        className={`flex items-center justify-between bg-white border border-slate-200 px-4 py-3 ${
-          !scheduledToday ? 'opacity-50' : ''
-        }`}
-      >
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            onClick={() => scheduledToday && toggleForDate(habit, selectedDate)}
-            disabled={!scheduledToday}
-            className={`w-6 h-6 border flex items-center justify-center text-xs shrink-0 ${
-              done
-                ? habit.habit_type === 'avoid'
-                  ? 'bg-red-500 border-red-500 text-white'
-                  : 'bg-emerald-500 border-emerald-500 text-white'
-                : 'border-slate-300 text-transparent hover:border-slate-400'
-            } ${!scheduledToday ? 'cursor-not-allowed' : ''}`}
-          >
-            ✓
-          </button>
+      <li key={habit.id} className={`${block.bg} rounded-3xl p-4 space-y-3`}>
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-sm font-medium text-slate-800 truncate">
-              {habit.habit_type === 'avoid' && (
-                <span className="inline-block border border-red-600 text-red-600 text-[9px] font-semibold px-1 py-0.5 uppercase tracking-wide mr-1.5 align-middle">
-                  Evitar
-                </span>
-              )}
-              {habit.name}
+            <h2 className="font-display font-bold text-xl leading-tight text-slate-900">
+              {habit.habit_type === 'avoid' ? `Evitar ${habit.name.toLowerCase()}` : habit.name}
+            </h2>
+            <p className="text-sm text-slate-700">
+              {block.label}, {daysLabel(habit)}
             </p>
-            <p className="text-xs text-slate-400">
-              {daysLabel(habit)}
-              {!scheduledToday ? (isToday ? ' · não é hoje' : ' · não programado nesse dia') : ''}
-            </p>
+            {habit.goal && <p className="text-sm text-slate-700">Meta: {habit.goal}</p>}
+          </div>
+          <div className="shrink-0 text-right">
+            <p className="font-bold text-slate-900">{score(habit)}</p>
+            <button onClick={() => startEdit(habit)} className="py-1 text-sm underline underline-offset-2 text-slate-700">
+              editar
+            </button>
           </div>
         </div>
-        <div className="flex items-center gap-3 shrink-0">
-          {isFlexible(habit) ? (
-            <span className="text-xs text-slate-500">
-              {weeklyProgress[habit.id] ?? 0}/{habit.times_per_week}
-            </span>
-          ) : (
-            <span className="text-xs text-slate-500">seq. {streaks[habit.id] ?? 0}d</span>
-          )}
-          <button onClick={() => startEdit(habit)} className="text-xs text-slate-400 hover:text-slate-800">
-            editar
-          </button>
+        <div className="grid grid-cols-7 gap-1.5">
+          {week.map((iso) => {
+            const expected = isExpectedOn(habit, iso)
+            const done = !!marked?.[iso]
+            return (
+              <button
+                key={iso}
+                disabled={!expected}
+                onClick={() => toggle(habit, iso)}
+                aria-label={`${habit.name}, ${dayLabel(iso)}`}
+                aria-pressed={done}
+                className="flex flex-col items-center gap-1 py-1 text-[13px] font-semibold text-slate-700"
+              >
+                <span
+                  className={`w-full h-9 rounded-lg flex items-center justify-center ${dayCellClass(done, expected, iso === today)}`}
+                >
+                  {done && <Check size={16} strokeWidth={3} aria-hidden="true" />}
+                </span>
+                {WEEKDAYS[weekday(iso)].label}
+              </button>
+            )
+          })}
         </div>
       </li>
     )
   }
 
+  const ordered = BLOCKS.flatMap((b) => focus.filter((h) => blockOf(h) === b))
+  const anyAnswer = focus.some((h) => week.some((d) => doneByHabit[h.id]?.[d]))
+
   return (
-    <div className="h-full overflow-y-auto safe-scroll py-5 space-y-5">
-      <div className="flex items-center justify-between">
+    <div className="h-full overflow-y-auto safe-scroll py-5 space-y-3.5">
+      <div className="flex items-center justify-between px-1">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Hábitos</h1>
-          <p className="text-sm text-slate-500">Pra construir e pra evitar, no mesmo lugar.</p>
+          <h1 className="font-display text-4xl font-extrabold tracking-tight text-slate-900">Hábitos</h1>
+          <p className="text-slate-500">
+            {focus.length} de {FOCUS_LIMIT} em foco
+          </p>
         </div>
         <button
           onClick={() => setShowAddForm((v) => !v)}
-          className={`flex items-center gap-1 px-3 py-2 text-sm font-medium ${
-            showAddForm ? 'bg-slate-100 text-slate-600' : 'bg-brand-600 text-white hover:bg-brand-700'
+          aria-label={showAddForm ? 'Fechar' : 'Novo hábito'}
+          className={`w-13 h-13 rounded-full flex items-center justify-center ${
+            showAddForm ? 'bg-slate-100 text-slate-900' : 'bg-brand-600 text-white hover:bg-brand-700'
           }`}
         >
-          {showAddForm ? <X size={16} /> : <Plus size={16} />}
-          {showAddForm ? 'Fechar' : 'Novo'}
+          {showAddForm ? <X size={24} /> : <Plus size={24} />}
         </button>
       </div>
 
-      {todayBucket && (
-        <div className={`flex items-center gap-2 border px-3 py-2 text-xs font-medium ${todayBucket.badge}`}>
-          <span className={`w-2 h-2 ${todayBucket.dot}`} />
-          {todayProgress.done}/{todayProgress.total} hábitos de hoje concluídos
-        </div>
+      {error && (
+        <p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </p>
       )}
 
-      <div className="space-y-2">
-        <div className="flex gap-1.5 overflow-x-auto safe-scroll-x pb-1">
-          {recentDays.map((d) => {
-            const ds = localDateStr(d)
-            const isSel = ds === selectedDate
-            const isToday = ds === todayStr()
-            return (
-              <button
-                key={ds}
-                onClick={() => setSelectedDate(ds)}
-                className={`flex flex-col items-center justify-center shrink-0 w-11 py-1.5 border text-xs ${
-                  isSel
-                    ? 'bg-brand-600 border-brand-600 text-white'
-                    : 'bg-white border-slate-200 text-slate-600 hover:border-slate-400'
-                }`}
-              >
-                <span className="text-[9px] uppercase tracking-wide opacity-80">{WEEKDAYS[d.getDay()].label}</span>
-                <span className="text-sm font-bold">{d.getDate()}</span>
-                {isToday && <span className={`text-[8px] ${isSel ? 'text-white/80' : 'text-brand-600'}`}>hoje</span>}
-              </button>
-            )
-          })}
-        </div>
-
-        {selectedDate !== todayStr() && (
-          <div className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-700">
-            <span>
-              Marcando hábitos de{' '}
-              {new Date(selectedDate + 'T00:00:00').toLocaleDateString('pt-BR', {
-                weekday: 'long',
-                day: '2-digit',
-                month: 'long',
-              })}
-            </span>
-            <button onClick={() => setSelectedDate(todayStr())} className="font-semibold underline shrink-0">
-              voltar pra hoje
-            </button>
-          </div>
-        )}
-      </div>
+      {focus.length > FOCUS_LIMIT && (
+        <p className="rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-900">
+          Você tem {focus.length} hábitos ativos. Escolha até {FOCUS_LIMIT} e pause os outros em "editar". O histórico fica guardado.
+        </p>
+      )}
 
       {showAddForm && (
-        <form onSubmit={addHabit} className="space-y-3 bg-white border border-slate-200 p-3">
-          <input
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-            placeholder="Nome (ex: Meditar 10min, Academia)"
-            className="w-full border border-slate-300 px-3 py-2 text-sm"
-            autoFocus
-          />
-          <CategoryPicker value={form.category} onChange={(c) => setForm({ ...form, category: c })} />
-          <HabitTypeToggle value={form.habit_type} onChange={(v) => setForm({ ...form, habit_type: v })} />
-          <SchedulePicker f={form} setF={setForm} />
-          <button className="w-full bg-brand-600 text-white px-4 py-2 text-sm font-medium hover:bg-brand-700">
-            Adicionar
-          </button>
+        <form onSubmit={addHabit} className="space-y-3 bg-slate-50 rounded-3xl p-4">
+          <HabitFields f={form} setF={setForm} autoFocus />
+          {focusFull && <p className="text-sm text-slate-600">O foco já está completo, então este hábito entra em Pausados.</p>}
+          <button className="w-full min-h-12 bg-brand-600 text-white font-semibold hover:bg-brand-700">Adicionar</button>
         </form>
       )}
 
-      {categories.length > 2 && (
-        <select
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="border border-slate-300 px-3 py-2 text-sm bg-white"
-        >
-          {categories.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-      )}
-
       {loading ? (
-        <p className="text-sm text-slate-400">Carregando...</p>
-      ) : habits.length === 0 ? (
-        <p className="text-sm text-slate-400">Nenhum hábito ainda. Toque em "Novo" acima.</p>
+        <p className="px-1 text-slate-500">Carregando...</p>
       ) : (
-        <div className="space-y-5">
-          {grouped.map(([category, items]) => (
-            <div key={category} className="space-y-2">
-              {categoryFilter === 'Todas' && (
-                <p className="text-xs font-medium text-slate-400 uppercase tracking-wide">{category}</p>
+        <>
+          {focus.length === 0 && !error && (
+            <p className="rounded-3xl bg-slate-50 p-5 text-slate-600">Nenhum hábito em foco. Toque em "+" ou retome um dos pausados.</p>
+          )}
+          <ul className="space-y-3.5">{ordered.map(renderCard)}</ul>
+          {focus.length > 0 && (
+            <p className="px-1 text-sm text-slate-500">
+              {anyAnswer ? 'Toque em um dia para marcar ou desmarcar.' : 'Toque em um dia para marcar.'}
+            </p>
+          )}
+
+          {paused.length > 0 && (
+            <div className="space-y-2">
+              <button
+                onClick={() => setShowPaused((v) => !v)}
+                aria-expanded={showPaused}
+                className="w-full min-h-12 rounded-2xl bg-slate-100 px-4 flex items-center justify-between font-semibold text-slate-900"
+              >
+                <span>Pausados ({paused.length})</span>
+                <span className="text-sm font-medium">{showPaused ? 'ocultar' : 'mostrar'}</span>
+              </button>
+              {showPaused && (
+                <>
+                  {focusFull && <p className="px-1 text-sm text-slate-600">Para retomar um destes, pause antes um dos que estão em foco.</p>}
+                  <ul className="space-y-2">
+                    {paused.map((habit) =>
+                      editingId === habit.id ? (
+                        renderEditor(habit)
+                      ) : (
+                        <li key={habit.id} className="flex items-center justify-between gap-3 bg-slate-50 rounded-2xl px-4 py-1">
+                          <span className="text-slate-900 min-w-0">{habit.name}</span>
+                          <span className="flex items-center gap-1 shrink-0 text-sm">
+                            <button onClick={() => startEdit(habit)} className="min-h-11 px-2 text-slate-600">
+                              editar
+                            </button>
+                            <button
+                              onClick={() => resume(habit)}
+                              disabled={focusFull}
+                              className="min-h-11 px-2 font-semibold text-brand-700 disabled:text-slate-400"
+                            >
+                              Retomar
+                            </button>
+                          </span>
+                        </li>
+                      )
+                    )}
+                  </ul>
+                </>
               )}
-              <ul className="space-y-2">{items.map(renderHabitRow)}</ul>
             </div>
-          ))}
-        </div>
+          )}
+        </>
       )}
     </div>
   )

@@ -15,14 +15,7 @@ import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import Heatmap from '../components/Heatmap'
 import { computeCycleInsights, periodRanges } from '../lib/cycle'
-
-const MOODS = [
-  { value: 1, color: 'bg-red-500', label: 'Muito mal' },
-  { value: 2, color: 'bg-orange-500', label: 'Mal' },
-  { value: 3, color: 'bg-slate-400', label: 'Neutra' },
-  { value: 4, color: 'bg-lime-500', label: 'Bem' },
-  { value: 5, color: 'bg-emerald-600', label: 'Ótima' },
-]
+import { MOODS, nextOccurrence } from '../lib/marriage'
 
 const NOTE_CATEGORIES = [
   { value: 'gosta', label: 'Ela gosta' },
@@ -407,40 +400,41 @@ export default function Marriage() {
       .map((m) => ({ date: fmt(m.mood_date).slice(0, 5), mood: m.mood }))
   }, [moods])
 
-  const upcomingDates = useMemo(() => {
-    const now = new Date()
-    now.setHours(0, 0, 0, 0)
-    return [...dates]
-      .map((d) => {
-        const original = new Date(d.date + 'T00:00:00')
-        let next = new Date(original)
-        if (d.recurring) {
-          next.setFullYear(now.getFullYear())
-          if (next < now) next.setFullYear(now.getFullYear() + 1)
-        }
-        const daysUntil = Math.round((next - now) / 86400000)
-        return { ...d, next, daysUntil }
-      })
-      .sort((a, b) => a.daysUntil - b.daysUntil)
-  }, [dates])
+  const upcomingDates = useMemo(
+    () => dates.map((d) => ({ ...d, ...nextOccurrence(d) })).sort((a, b) => a.daysUntil - b.daysUntil),
+    [dates]
+  )
+  const nextDate = upcomingDates.find((d) => d.daysUntil >= 0)
+
+  // Em que ponto do ciclo está hoje, em uma frase
+  const cycleToday = useMemo(() => {
+    if (!cycleInsights) return null
+    const today = todayStr()
+    const until = daysBetween(today, cycleInsights.predictedNext.start)
+    const next = until > 1 ? `Próximo período em ${until} dias` : until === 1 ? 'Próximo período amanhã' : 'Período previsto para estes dias'
+    if (cycleRanges.some((r) => calInRange(today, r))) return { title: 'Período', sub: 'Registrado para hoje' }
+    if (calInRange(today, cycleInsights.peakWindow)) return { title: 'Pico de fertilidade', sub: next }
+    if (calInRange(today, cycleInsights.fertileWindow)) return { title: 'Janela fértil', sub: next }
+    return { title: 'Fora da janela fértil', sub: next }
+  }, [cycleInsights, cycleRanges])
 
   return (
     <div className="h-full flex flex-col overflow-y-hidden">
       <div className="shrink-0 space-y-3 pt-5">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Casamento</h1>
+          <h1 className="font-display text-4xl font-extrabold tracking-tight text-slate-900">Casamento</h1>
           <p className="text-sm text-slate-500">Registro manual e privado — só você alimenta esses dados.</p>
         </div>
 
-        <div className="-mx-4 px-4 bg-slate-50 flex gap-1 border-b border-slate-200 text-sm safe-scroll-x">
+        <div className="flex gap-1.5 pb-2 text-sm safe-scroll-x">
           {TABS.map((t) => (
             <button
               key={t.key}
               onClick={() => setTab(t.key)}
-              className={`px-3 py-2 border-b-2 whitespace-nowrap ${
+              className={`min-h-11 px-4 rounded-full font-semibold whitespace-nowrap ${
                 tab === t.key
-                  ? 'border-brand-600 text-brand-600 font-medium'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-900 hover:bg-slate-200'
               }`}
             >
               {t.label}
@@ -451,67 +445,93 @@ export default function Marriage() {
 
       <div ref={contentRef} className="flex-1 min-h-0 overflow-y-auto safe-scroll pt-4 pb-6 space-y-6">
       {tab === 'visao' && (
-        <div className="space-y-6">
+        <div className="space-y-4">
+          {!loading && (
+            <>
+              <div className="bg-casal rounded-3xl p-5 space-y-1">
+                {nextDate ? (
+                  <>
+                    <p className="text-slate-900">{nextDate.title}</p>
+                    <p className="font-display text-4xl font-extrabold tracking-tight text-slate-900">
+                      {nextDate.daysUntil === 0 ? 'É hoje' : nextDate.daysUntil === 1 ? 'Amanhã' : `Em ${nextDate.daysUntil} dias`}
+                    </p>
+                  </>
+                ) : (
+                  <p className="font-display text-2xl font-bold text-slate-900">Nenhuma data de vocês cadastrada</p>
+                )}
+                <button onClick={() => setTab('datas')} className="min-h-11 font-semibold text-slate-900 underline underline-offset-2">
+                  {nextDate ? 'Ver datas e ideias de presente' : 'Cadastrar uma data'}
+                </button>
+              </div>
+              {cycleToday && (
+                <button onClick={() => setTab('calendario')} className="w-full text-left bg-noite rounded-3xl p-5">
+                  <span className="block text-slate-900">Ciclo hoje (estimativa)</span>
+                  <span className="block font-display text-2xl font-bold text-slate-900">{cycleToday.title}</span>
+                  <span className="block text-slate-900">{cycleToday.sub}</span>
+                </button>
+              )}
+            </>
+          )}
           {loading ? (
-            <p className="text-sm text-slate-400">Carregando...</p>
+            <p className="text-sm text-slate-500">Carregando...</p>
           ) : !stats ? (
-            <p className="text-sm text-slate-400">Sem registros de intimidade ainda — adicione na aba "Ciclo & Intimidade".</p>
+            <p className="text-sm text-slate-500">Sem registros de intimidade ainda — adicione na aba "Ciclo & Intimidade".</p>
           ) : (
             <>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                <div className="bg-white border border-slate-200 p-3">
-                  <p className="text-xs text-slate-400">Média/semana</p>
+                <div className="bg-slate-50 rounded-3xl p-3">
+                  <p className="text-[13px] text-slate-500">Média/semana</p>
                   <p className="text-xl font-semibold text-slate-900">{stats.avgPerWeek}</p>
                 </div>
-                <div className="bg-white border border-slate-200 p-3">
-                  <p className="text-xs text-slate-400">Média/mês</p>
+                <div className="bg-slate-50 rounded-3xl p-3">
+                  <p className="text-[13px] text-slate-500">Média/mês</p>
                   <p className="text-xl font-semibold text-slate-900">{stats.avgPerMonth}</p>
                 </div>
                 {stats.avgPerMonthNoPeriod !== null && (
-                  <div className="bg-white border border-slate-200 p-3">
-                    <p className="text-xs text-slate-400">Média/mês sem menstruação</p>
+                  <div className="bg-slate-50 rounded-3xl p-3">
+                    <p className="text-[13px] text-slate-500">Média/mês sem menstruação</p>
                     <p className="text-xl font-semibold text-slate-900">{stats.avgPerMonthNoPeriod}</p>
                   </div>
                 )}
-                <div className="bg-white border border-slate-200 p-3">
-                  <p className="text-xs text-slate-400">Maior intervalo</p>
+                <div className="bg-slate-50 rounded-3xl p-3">
+                  <p className="text-[13px] text-slate-500">Maior intervalo</p>
                   <p className="text-xl font-semibold text-slate-900">{stats.longestGap}d</p>
                 </div>
-                <div className="bg-white border border-slate-200 p-3">
-                  <p className="text-xs text-slate-400">Desde o último</p>
+                <div className="bg-slate-50 rounded-3xl p-3">
+                  <p className="text-[13px] text-slate-500">Desde o último</p>
                   <p className="text-xl font-semibold text-slate-900">{stats.daysSinceLast}d</p>
                 </div>
               </div>
 
-              <p className="text-xs text-slate-400">
+              <p className="text-[13px] text-slate-500">
                 Sexo oral registrado em {stats.oralCount} de {stats.total} registros.
               </p>
               {stats.initiatedKnown > 0 && (
-                <p className="text-xs text-slate-400">
+                <p className="text-[13px] text-slate-500">
                   Quem iniciou (de {stats.initiatedKnown} registros informados): você {stats.initiatedByEu}, ela{' '}
                   {stats.initiatedByEla}, os dois {stats.initiatedByAmbos}.
                 </p>
               )}
 
-              <div className="bg-white border border-slate-200 p-4">
-                <p className="text-xs font-semibold text-slate-900 uppercase tracking-wide mb-3">Frequência por mês (últimos 12 meses)</p>
+              <div className="bg-slate-50 rounded-3xl p-4">
+                <p className="font-display text-lg font-bold text-slate-900 mb-3">Frequência por mês (últimos 12 meses)</p>
                 <ResponsiveContainer width="100%" height={200}>
                   <BarChart data={monthlyChartData}>
                     <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                     <YAxis allowDecimals={false} tick={{ fontSize: 11 }} width={24} />
                     <Tooltip />
-                    <Bar dataKey="count" fill="#10b981" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="count" fill="#d6336c" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
 
-              <div className="bg-white border border-slate-200 p-4">
-                <p className="text-xs font-semibold text-slate-900 uppercase tracking-wide mb-3">Últimas 16 semanas</p>
+              <div className="bg-slate-50 rounded-3xl p-4">
+                <p className="font-display text-lg font-bold text-slate-900 mb-3">Últimas 16 semanas</p>
                 <Heatmap data={heatmapData} weeks={16} />
               </div>
 
               {(stats.withProtection > 0 || stats.withoutProtection > 0) && (
-                <div className="bg-white border border-slate-200 p-4 text-sm text-slate-600">
+                <div className="bg-slate-50 rounded-3xl p-4 text-sm text-slate-600">
                   <p className="font-medium text-slate-700 mb-1">Proteção</p>
                   <p>
                     Com proteção: <span className="font-semibold">{stats.withProtection}</span> · Sem proteção:{' '}
@@ -521,10 +541,10 @@ export default function Marriage() {
               )}
 
               {cycleInsights && (
-                <div className="bg-white border border-slate-200 p-4 space-y-1">
-                  <p className="text-xs text-slate-400">Estimativa de ciclo</p>
+                <div className="bg-slate-50 rounded-3xl p-4 space-y-1">
+                  <p className="text-[13px] text-slate-500">Estimativa de ciclo</p>
                   {cycleInsights.missedPeriod && (
-                    <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1">
+                    <p className="text-[13px] text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1">
                       O período previsto para {fmt(cycleInsights.missedPeriod.start)} ainda não foi registrado. Se já
                       começou, registre a data para as previsões ficarem mais precisas.
                     </p>
@@ -544,14 +564,14 @@ export default function Marriage() {
                     <span className="font-semibold">
                       {fmt(cycleInsights.peakWindow.start)} a {fmt(cycleInsights.peakWindow.end)}
                     </span>{' '}
-                    <span className="text-slate-400">(ovulação estimada em {fmt(cycleInsights.ovulation)})</span>
+                    <span className="text-slate-500">(ovulação estimada em {fmt(cycleInsights.ovulation)})</span>
                   </p>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-[13px] text-slate-500">
                     Margem de incerteza: ±{cycleInsights.margin} dias (com base em {cycleInsights.sampleSize}{' '}
                     {cycleInsights.sampleSize === 1 ? 'ciclo' : 'ciclos'}; quanto mais ciclos registrados, mais
                     precisa). Por precisão máxima, confirme com teste de ovulação (LH) ou temperatura basal.
                   </p>
-                  <p className="text-xs text-slate-400 pt-1">Veja as faixas completas na Agenda.</p>
+                  <p className="text-[13px] text-slate-500 pt-1">Veja as faixas completas na Agenda.</p>
                 </div>
               )}
             </>
@@ -561,11 +581,11 @@ export default function Marriage() {
 
       {tab === 'calendario' && (
         <div className="space-y-4">
-          <div className="bg-white border border-slate-200 p-4">
+          <div className="bg-slate-50 rounded-3xl p-4">
             <div className="flex items-center justify-between mb-3">
               <button
                 onClick={() => setCalMonthCursor(new Date(calMonthCursor.getFullYear(), calMonthCursor.getMonth() - 1, 1))}
-                className="text-slate-400 hover:text-slate-800 px-2"
+                className="text-slate-500 hover:text-slate-800 px-2"
               >
                 ‹
               </button>
@@ -574,13 +594,13 @@ export default function Marriage() {
               </p>
               <button
                 onClick={() => setCalMonthCursor(new Date(calMonthCursor.getFullYear(), calMonthCursor.getMonth() + 1, 1))}
-                className="text-slate-400 hover:text-slate-800 px-2"
+                className="text-slate-500 hover:text-slate-800 px-2"
               >
                 ›
               </button>
             </div>
 
-            <div className="grid grid-cols-7 gap-1 text-center text-xs text-slate-400 mb-1">
+            <div className="grid grid-cols-7 gap-1 text-center text-[13px] text-slate-500 mb-1">
               {CAL_WEEKDAY_LABELS.map((l, i) => (
                 <div key={i}>{l}</div>
               ))}
@@ -621,7 +641,7 @@ export default function Marriage() {
                   <button
                     key={dateStr}
                     onClick={() => setCalSelectedDate(dateStr)}
-                    className={`relative aspect-square text-xs flex flex-col items-center justify-center gap-0.5 border ${bg} ${textColor} ${
+                    className={`relative aspect-square text-[13px] flex flex-col items-center justify-center gap-0.5 border ${bg} ${textColor} ${
                       isSelected
                         ? 'border-brand-600 ring-2 ring-brand-600'
                         : isToday
@@ -633,7 +653,7 @@ export default function Marriage() {
                   >
                     <span>{date.getDate()}</span>
                     {(regularIntimacy || oralOnly) && (
-                      <span className="absolute bottom-0.5 flex gap-0.5 text-[9px] leading-none">
+                      <span className="absolute bottom-0.5 flex gap-0.5 text-[12px] leading-none">
                         {regularIntimacy && <Hearts n={regularCount} icon="❤️" />}
                         {oralOnly && <Hearts n={oralCount} icon="💜" />}
                       </span>
@@ -643,48 +663,48 @@ export default function Marriage() {
               })}
             </div>
 
-            <div className="flex flex-wrap gap-3 mt-4 text-xs text-slate-500">
-              <span className="flex items-center gap-1"><span className="w-3 h-3 bg-pink-500"/> Período registrado</span>
-              <span className="flex items-center gap-1"><span className="w-3 h-3 bg-pink-100 border border-pink-300"/> Período previsto</span>
-              <span className="flex items-center gap-1"><span className="w-3 h-3 bg-purple-100 border border-purple-300"/> Janela fértil</span>
-              <span className="flex items-center gap-1"><span className="w-3 h-3 bg-purple-300 border border-purple-400"/> Pico</span>
-              <span className="flex items-center gap-1"><span className="w-3 h-3 bg-purple-50 border border-dashed border-purple-300"/> Margem (±{cycleInsights?.margin ?? '?'}d)</span>
+            <div className="flex flex-wrap gap-3 mt-4 text-[13px] text-slate-500">
+              <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-pink-500"/> Período registrado</span>
+              <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-pink-100 border border-pink-300"/> Período previsto</span>
+              <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-purple-100 border border-purple-300"/> Janela fértil</span>
+              <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-purple-300 border border-purple-400"/> Pico</span>
+              <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-purple-50 border border-dashed border-purple-300"/> Margem (±{cycleInsights?.margin ?? '?'}d)</span>
               <span className="flex items-center gap-1">❤️ Relação</span>
               <span className="flex items-center gap-1">💜 Outra intimidade</span>
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 p-4 space-y-2">
+          <div className="bg-slate-50 rounded-3xl p-4 space-y-2">
             <p className="text-sm font-medium text-slate-800">{fmt(calSelectedDate)}</p>
             {calPeriodOn(calSelectedDate) === 'registrado' && (
-              <p className="text-xs text-pink-700 bg-pink-50 px-2 py-1">Dia de período registrado</p>
+              <p className="text-[13px] text-pink-700 bg-pink-50 px-2 py-1">Dia de período registrado</p>
             )}
             {calPeriodOn(calSelectedDate) === 'previsto' && (
-              <p className="text-xs text-pink-700 bg-pink-50 px-2 py-1">Dia de período previsto (estimativa)</p>
+              <p className="text-[13px] text-pink-700 bg-pink-50 px-2 py-1">Dia de período previsto (estimativa)</p>
             )}
             {calFertileOn(calSelectedDate) && (
-              <p className="text-xs text-purple-700 bg-purple-50 px-2 py-1">
+              <p className="text-[13px] text-purple-700 bg-purple-50 px-2 py-1">
                 {calPeakOn(calSelectedDate) ? 'Pico de fertilidade (estimativa)' : 'Janela fértil estimada'}
               </p>
             )}
             {calMarginOn(calSelectedDate) && !calPeriodOn(calSelectedDate) && (
-              <p className="text-xs text-purple-600 bg-purple-50 px-2 py-1">
+              <p className="text-[13px] text-purple-600 bg-purple-50 px-2 py-1">
                 Margem de incerteza da janela fértil (±{cycleInsights.margin} dias)
               </p>
             )}
             {calRegularIntimacyOn(calSelectedDate) && (
-              <p className="text-xs text-red-700 bg-red-50 px-2 py-1">❤️ Relação registrada</p>
+              <p className="text-[13px] text-red-700 bg-red-50 px-2 py-1">❤️ Relação registrada</p>
             )}
             {calOralOnlyOn(calSelectedDate) && (
-              <p className="text-xs text-purple-700 bg-purple-50 px-2 py-1">💜 Outra intimidade registrada</p>
+              <p className="text-[13px] text-purple-700 bg-purple-50 px-2 py-1">💜 Outra intimidade registrada</p>
             )}
             {!calPeriodOn(calSelectedDate) && !calFertileOn(calSelectedDate) && !calMarginOn(calSelectedDate) && !calIntimacyOn(calSelectedDate) && (
-              <p className="text-xs text-slate-400">Nenhum registro nesse dia.</p>
+              <p className="text-[13px] text-slate-500">Nenhum registro nesse dia.</p>
             )}
           </div>
 
           {!cycleInsights && (
-            <p className="text-xs text-slate-400">
+            <p className="text-[13px] text-slate-500">
               Registre pelo menos 2 ciclos em "Ciclo & Intimidade" pra ver a previsão de período e janela fértil aqui.
             </p>
           )}
@@ -694,15 +714,15 @@ export default function Marriage() {
       {tab === 'registros' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <section className="space-y-3">
-            <h2 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Ciclo da esposa</h2>
-            <form onSubmit={addCycle} className="space-y-2 bg-white border border-slate-200 p-3">
+            <h2 className="font-display text-lg font-bold text-slate-900">Ciclo da esposa</h2>
+            <form onSubmit={addCycle} className="space-y-2 bg-slate-50 rounded-3xl p-3">
               <input
                 type="date"
                 value={cycleDate}
                 onChange={(e) => setCycleDate(e.target.value)}
                 className="w-full border border-slate-300 px-3 py-2 text-sm"
               />
-              <div className="flex items-center gap-2 text-xs text-slate-500">
+              <div className="flex items-center gap-2 text-[13px] text-slate-500">
                 <label htmlFor="periodLength">Duração do período (dias)</label>
                 <input
                   id="periodLength"
@@ -725,9 +745,9 @@ export default function Marriage() {
               </button>
             </form>
             {loading ? (
-              <p className="text-sm text-slate-400">Carregando...</p>
+              <p className="text-sm text-slate-500">Carregando...</p>
             ) : cycleLogs.length === 0 ? (
-              <p className="text-sm text-slate-400">Nenhum registro ainda.</p>
+              <p className="text-sm text-slate-500">Nenhum registro ainda.</p>
             ) : (
               <ul className="space-y-1">
                 {cycleLogs.map((c) => {
@@ -738,29 +758,29 @@ export default function Marriage() {
                   return (
                     <li
                       key={c.id}
-                      className="text-xs text-slate-600 bg-white border border-slate-200 px-3 py-2"
+                      className="text-[13px] text-slate-600 bg-slate-50 rounded-2xl px-3 py-2"
                     >
                       <div className="flex justify-between items-start">
                         <div>
                           {c.cycle_end ? (
                             <p className="font-medium">
                               Início: {fmt(c.cycle_start)} · Fim: {fmt(c.cycle_end)} ({realLength}d){' '}
-                              <span className="ml-1 inline-block px-1.5 py-0.5 bg-emerald-100 text-emerald-700 text-[10px] font-normal align-middle">
+                              <span className="ml-1 inline-block px-1.5 py-0.5 bg-emerald-100 text-emerald-700 text-[12px] font-normal align-middle">
                                 confirmado
                               </span>
                             </p>
                           ) : (
                             <p className="font-medium">
                               Início: {fmt(c.cycle_start)} · dura ~{c.period_length ?? 5}d{' '}
-                              <span className="ml-1 inline-block px-1.5 py-0.5 bg-amber-100 text-amber-700 text-[10px] font-normal align-middle">
+                              <span className="ml-1 inline-block px-1.5 py-0.5 bg-amber-100 text-amber-700 text-[12px] font-normal align-middle">
                                 estimado
                               </span>
                             </p>
                           )}
-                          {c.symptoms && <p className="text-slate-400">{c.symptoms}</p>}
-                          {c.note && <p className="text-slate-400">{c.note}</p>}
+                          {c.symptoms && <p className="text-slate-500">{c.symptoms}</p>}
+                          {c.note && <p className="text-slate-500">{c.note}</p>}
                         </div>
-                        <button onClick={() => removeCycle(c.id)} className="text-slate-300 hover:text-red-500 shrink-0">
+                        <button onClick={() => removeCycle(c.id)} className="text-slate-500 hover:text-red-700 shrink-0">
                           remover
                         </button>
                       </div>
@@ -771,7 +791,7 @@ export default function Marriage() {
                             value={cycleEndValue}
                             min={c.cycle_start}
                             onChange={(e) => setCycleEndValue(e.target.value)}
-                            className="border border-slate-300 px-2 py-1 text-xs"
+                            className="border border-slate-300 px-2 py-1 text-[13px]"
                           />
                           <button
                             onClick={() => saveCycleEnd(c.id)}
@@ -784,7 +804,7 @@ export default function Marriage() {
                               setEditingCycleEndId(null)
                               setCycleEndValue('')
                             }}
-                            className="text-slate-400 hover:text-slate-600"
+                            className="text-slate-500 hover:text-slate-600"
                           >
                             cancelar
                           </button>
@@ -795,7 +815,7 @@ export default function Marriage() {
                             setEditingCycleEndId(c.id)
                             setCycleEndValue(c.cycle_end ?? '')
                           }}
-                          className="mt-2 text-slate-400 hover:text-slate-700 underline underline-offset-2"
+                          className="mt-2 text-slate-500 hover:text-slate-700 underline underline-offset-2"
                         >
                           {c.cycle_end ? 'editar fim' : 'Registrar fim real'}
                         </button>
@@ -808,15 +828,15 @@ export default function Marriage() {
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Atividade íntima</h2>
-            <form onSubmit={addIntimacy} className="space-y-2 bg-white border border-slate-200 p-3">
+            <h2 className="font-display text-lg font-bold text-slate-900">Atividade íntima</h2>
+            <form onSubmit={addIntimacy} className="space-y-2 bg-slate-50 rounded-3xl p-3">
               <input
                 type="date"
                 value={intimacyDate}
                 onChange={(e) => setIntimacyDate(e.target.value)}
                 className="w-full border border-slate-300 px-3 py-2 text-sm"
               />
-              <div className="flex gap-1 text-xs">
+              <div className="flex gap-1 text-[13px]">
                 <button
                   type="button"
                   onClick={() => setIntimacyType('sexo')}
@@ -837,7 +857,7 @@ export default function Marriage() {
                 </button>
               </div>
               {intimacyType === 'sexo' && (
-                <div className="flex gap-1 text-xs">
+                <div className="flex gap-1 text-[13px]">
                   <button
                     type="button"
                     onClick={() => setUsedProtection(true)}
@@ -859,8 +879,8 @@ export default function Marriage() {
                 </div>
               )}
               <div>
-                <p className="text-[10px] text-slate-400 uppercase tracking-wide mb-1">Quem iniciou (opcional)</p>
-                <div className="flex gap-1 text-xs">
+                <p className="text-[12px] text-slate-500 uppercase tracking-wide mb-1">Quem iniciou (opcional)</p>
+                <div className="flex gap-1 text-[13px]">
                   {[
                     { value: 'eu', label: 'Eu' },
                     { value: 'ela', label: 'Ela' },
@@ -892,44 +912,44 @@ export default function Marriage() {
               </button>
             </form>
             {loading ? (
-              <p className="text-sm text-slate-400">Carregando...</p>
+              <p className="text-sm text-slate-500">Carregando...</p>
             ) : intimacyLogs.length === 0 ? (
-              <p className="text-sm text-slate-400">Nenhum registro ainda.</p>
+              <p className="text-sm text-slate-500">Nenhum registro ainda.</p>
             ) : (
               <ul className="space-y-1 max-h-96 overflow-y-auto overscroll-contain">
                 {intimacyLogs.slice(0, 30).map((i) => (
                   <li
                     key={i.id}
-                    className="text-xs text-slate-600 flex justify-between items-start bg-white border border-slate-200 px-3 py-2"
+                    className="text-[13px] text-slate-600 flex justify-between items-start bg-slate-50 rounded-2xl px-3 py-2"
                   >
                     <div>
                       <p className="font-medium">
                         {fmt(i.occurred_at)}{' '}
                         {i.used_protection === null ? (
-                          <span className="text-slate-400 font-normal">
+                          <span className="text-slate-500 font-normal">
                             {i.oral ? '· outra intimidade' : ''}
                           </span>
                         ) : (
                           <>
-                            <span className="text-slate-400 font-normal">
+                            <span className="text-slate-500 font-normal">
                               {i.used_protection ? '· com proteção' : '· sem proteção'}
                             </span>
                             {i.oral && (
-                              <span className="ml-1.5 inline-block px-1.5 py-0.5 bg-purple-50 text-purple-600 text-[10px] font-medium align-middle">
+                              <span className="ml-1.5 inline-block px-1.5 py-0.5 bg-purple-50 text-purple-600 text-[12px] font-medium align-middle">
                                 + outra
                               </span>
                             )}
                           </>
                         )}
                         {i.initiated_by && (
-                          <span className="ml-1.5 inline-block px-1.5 py-0.5 bg-slate-100 text-slate-500 text-[10px] font-medium align-middle">
+                          <span className="ml-1.5 inline-block px-1.5 py-0.5 bg-slate-100 text-slate-500 text-[12px] font-medium align-middle">
                             {i.initiated_by === 'eu' ? 'iniciei eu' : i.initiated_by === 'ela' ? 'iniciou ela' : 'os dois'}
                           </span>
                         )}
                       </p>
-                      {i.note && <p className="text-slate-400">{i.note}</p>}
+                      {i.note && <p className="text-slate-500">{i.note}</p>}
                     </div>
-                    <button onClick={() => removeIntimacy(i.id)} className="text-slate-300 hover:text-red-500">
+                    <button onClick={() => removeIntimacy(i.id)} className="text-slate-500 hover:text-red-700">
                       remover
                     </button>
                   </li>
@@ -942,7 +962,7 @@ export default function Marriage() {
 
       {tab === 'humor' && (
         <div className="space-y-4">
-          <form onSubmit={addMood} className="space-y-3 bg-white border border-slate-200 p-3">
+          <form onSubmit={addMood} className="space-y-3 bg-slate-50 rounded-3xl p-3">
             <div className="flex gap-2">
               <input
                 type="date"
@@ -968,8 +988,8 @@ export default function Marriage() {
                     moodValue === m.value ? 'border-brand-600 bg-brand-50' : 'border-transparent hover:bg-slate-50'
                   }`}
                 >
-                  <span className={`w-4 h-4 ${m.color}`} />
-                  <span className="text-[9px] text-slate-500 leading-none">{m.label}</span>
+                  <span className={`w-4 h-4 rounded-full ${m.color}`} />
+                  <span className="text-[12px] text-slate-500 leading-none">{m.label}</span>
                 </button>
               ))}
             </div>
@@ -979,40 +999,40 @@ export default function Marriage() {
           </form>
 
           {moodChartData.length >= 2 && (
-            <div className="bg-white border border-slate-200 p-4">
-              <p className="text-xs font-semibold text-slate-900 uppercase tracking-wide mb-3">Tendência (últimos registros)</p>
+            <div className="bg-slate-50 rounded-3xl p-4">
+              <p className="font-display text-lg font-bold text-slate-900 mb-3">Tendência (últimos registros)</p>
               <ResponsiveContainer width="100%" height={180}>
                 <LineChart data={moodChartData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                   <XAxis dataKey="date" tick={{ fontSize: 10 }} />
                   <YAxis domain={[1, 5]} allowDecimals={false} tick={{ fontSize: 11 }} width={24} />
                   <Tooltip />
-                  <Line type="monotone" dataKey="mood" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="mood" stroke="#d6336c" strokeWidth={2} dot={{ r: 3 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
           )}
 
           {loading ? (
-            <p className="text-sm text-slate-400">Carregando...</p>
+            <p className="text-sm text-slate-500">Carregando...</p>
           ) : moods.length === 0 ? (
-            <p className="text-sm text-slate-400">Nenhum registro ainda.</p>
+            <p className="text-sm text-slate-500">Nenhum registro ainda.</p>
           ) : (
             <ul className="space-y-1">
               {moods.map((m) => (
                 <li
                   key={m.id}
-                  className="text-xs text-slate-600 flex justify-between items-start bg-white border border-slate-200 px-3 py-2"
+                  className="text-[13px] text-slate-600 flex justify-between items-start bg-slate-50 rounded-2xl px-3 py-2"
                 >
                   <div>
                     <p className="font-medium flex items-center gap-1.5">
                       {fmt(m.mood_date)} ·
-                      <span className={`inline-block w-2 h-2 ${MOODS.find((x) => x.value === m.mood)?.color}`} />
+                      <span className={`inline-block w-2 h-2 rounded-full ${MOODS.find((x) => x.value === m.mood)?.color}`} />
                       {MOODS.find((x) => x.value === m.mood)?.label}
                     </p>
-                    {m.note && <p className="text-slate-400">{m.note}</p>}
+                    {m.note && <p className="text-slate-500">{m.note}</p>}
                   </div>
-                  <button onClick={() => removeMood(m.id)} className="text-slate-300 hover:text-red-500">
+                  <button onClick={() => removeMood(m.id)} className="text-slate-500 hover:text-red-700">
                     remover
                   </button>
                 </li>
@@ -1025,8 +1045,8 @@ export default function Marriage() {
       {tab === 'datas' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <section className="space-y-3">
-            <h2 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Datas importantes</h2>
-            <form onSubmit={addDate} className="space-y-2 bg-white border border-slate-200 p-3">
+            <h2 className="font-display text-lg font-bold text-slate-900">Datas importantes</h2>
+            <form onSubmit={addDate} className="space-y-2 bg-slate-50 rounded-3xl p-3">
               <input
                 value={dateTitle}
                 onChange={(e) => setDateTitle(e.target.value)}
@@ -1039,7 +1059,7 @@ export default function Marriage() {
                 onChange={(e) => setDateValue(e.target.value)}
                 className="w-full border border-slate-300 px-3 py-2 text-sm"
               />
-              <label className="flex items-center gap-2 text-xs text-slate-500">
+              <label className="flex items-center gap-2 text-[13px] text-slate-500">
                 <input type="checkbox" checked={dateRecurring} onChange={(e) => setDateRecurring(e.target.checked)} />
                 Repete todo ano
               </label>
@@ -1054,22 +1074,22 @@ export default function Marriage() {
               </button>
             </form>
             {upcomingDates.length === 0 ? (
-              <p className="text-sm text-slate-400">Nenhuma data cadastrada.</p>
+              <p className="text-sm text-slate-500">Nenhuma data cadastrada.</p>
             ) : (
               <ul className="space-y-1">
                 {upcomingDates.map((d) => (
                   <li
                     key={d.id}
-                    className="text-xs text-slate-600 flex justify-between items-start bg-white border border-slate-200 px-3 py-2"
+                    className="text-[13px] text-slate-600 flex justify-between items-start bg-slate-50 rounded-2xl px-3 py-2"
                   >
                     <div>
                       <p className="font-medium">{d.title}</p>
-                      <p className="text-slate-400">
+                      <p className="text-slate-500">
                         {d.daysUntil === 0 ? 'Hoje!' : d.daysUntil < 0 ? `${fmt(d.date)}` : `Faltam ${d.daysUntil} dias`}
                       </p>
-                      {d.note && <p className="text-slate-400">{d.note}</p>}
+                      {d.note && <p className="text-slate-500">{d.note}</p>}
                     </div>
-                    <button onClick={() => removeDate(d.id)} className="text-slate-300 hover:text-red-500">
+                    <button onClick={() => removeDate(d.id)} className="text-slate-500 hover:text-red-700">
                       remover
                     </button>
                   </li>
@@ -1079,15 +1099,15 @@ export default function Marriage() {
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Anotações</h2>
-            <form onSubmit={addNote} className="space-y-2 bg-white border border-slate-200 p-3">
+            <h2 className="font-display text-lg font-bold text-slate-900">Anotações</h2>
+            <form onSubmit={addNote} className="space-y-2 bg-slate-50 rounded-3xl p-3">
               <div className="flex flex-wrap gap-1">
                 {NOTE_CATEGORIES.map((c) => (
                   <button
                     type="button"
                     key={c.value}
                     onClick={() => setNoteCategory(c.value)}
-                    className={`px-3 py-1.5 text-xs border ${
+                    className={`px-3 py-1.5 text-[13px] border ${
                       noteCategory === c.value
                         ? 'bg-brand-600 text-white border-brand-600'
                         : 'border-slate-300 text-slate-500'
@@ -1109,19 +1129,19 @@ export default function Marriage() {
               </button>
             </form>
             {notes.length === 0 ? (
-              <p className="text-sm text-slate-400">Nenhuma anotação ainda.</p>
+              <p className="text-sm text-slate-500">Nenhuma anotação ainda.</p>
             ) : (
               <ul className="space-y-1 max-h-96 overflow-y-auto overscroll-contain">
                 {notes.map((n) => (
                   <li
                     key={n.id}
-                    className="text-xs text-slate-600 flex justify-between items-start bg-white border border-slate-200 px-3 py-2"
+                    className="text-[13px] text-slate-600 flex justify-between items-start bg-slate-50 rounded-2xl px-3 py-2"
                   >
                     <div>
-                      <p className="text-slate-400">{NOTE_CATEGORIES.find((c) => c.value === n.category)?.label}</p>
+                      <p className="text-slate-500">{NOTE_CATEGORIES.find((c) => c.value === n.category)?.label}</p>
                       <p className="font-medium text-slate-700">{n.content}</p>
                     </div>
-                    <button onClick={() => removeNote(n.id)} className="text-slate-300 hover:text-red-500 shrink-0 ml-2">
+                    <button onClick={() => removeNote(n.id)} className="text-slate-500 hover:text-red-700 shrink-0 ml-2">
                       remover
                     </button>
                   </li>

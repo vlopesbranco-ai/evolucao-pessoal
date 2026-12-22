@@ -93,22 +93,22 @@ export default function Reminders() {
   const past = reminders.filter((r) => !r.active)
 
   return (
-    <div className="bg-white border border-slate-200 p-4 space-y-3">
-      <p className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Lembretes</p>
+    <div className="bg-slate-50 rounded-3xl p-4 space-y-3">
+      <p className="font-display text-lg font-bold text-slate-900">Lembretes</p>
 
-      <div className="border border-slate-200 p-3 space-y-2">
+      <div className="bg-white rounded-2xl p-3 space-y-2">
         {needsInstall ? (
-          <p className="text-xs text-amber-700">
+          <p className="text-[13px] text-amber-700">
             No iPhone, as notificações só funcionam com o app instalado: toque em Compartilhar, depois em
             "Adicionar à Tela de Início", e abra o app por esse ícone.
           </p>
         ) : !supported ? (
-          <p className="text-xs text-slate-500">Este navegador não suporta notificações push.</p>
+          <p className="text-[13px] text-slate-500">Este navegador não suporta notificações push.</p>
         ) : (
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-slate-600">
+            <p className="text-[13px] text-slate-600">
               Notificações neste aparelho:{' '}
-              <span className={pushOn ? 'text-emerald-600 font-medium' : 'text-slate-400'}>
+              <span className={pushOn ? 'text-emerald-600 font-medium' : 'text-slate-500'}>
                 {pushOn ? 'ativas' : 'desativadas'}
               </span>
             </p>
@@ -117,7 +117,7 @@ export default function Reminders() {
                 <button
                   type="button"
                   onClick={() => showTestNotification().catch(() => {})}
-                  className="text-xs border border-slate-300 text-slate-600 px-2 py-1 hover:bg-slate-50"
+                  className="text-[13px] border border-slate-300 text-slate-600 px-2 py-1 hover:bg-slate-50"
                 >
                   Testar
                 </button>
@@ -126,7 +126,7 @@ export default function Reminders() {
                 type="button"
                 onClick={togglePush}
                 disabled={busy}
-                className={`text-xs px-3 py-1 font-medium ${
+                className={`text-[13px] px-3 py-1 font-medium ${
                   pushOn ? 'border border-slate-300 text-slate-600' : 'bg-brand-600 text-white hover:bg-brand-700'
                 }`}
               >
@@ -135,7 +135,7 @@ export default function Reminders() {
             </div>
           </div>
         )}
-        {pushMsg && <p className="text-xs text-red-600">{pushMsg}</p>}
+        {pushMsg && <p className="text-[13px] text-red-600">{pushMsg}</p>}
       </div>
 
       <form onSubmit={addReminder} className="space-y-2">
@@ -168,26 +168,26 @@ export default function Reminders() {
       </form>
 
       {loading ? (
-        <p className="text-xs text-slate-400">Carregando...</p>
+        <p className="text-[13px] text-slate-500">Carregando...</p>
       ) : reminders.length === 0 ? (
-        <p className="text-xs text-slate-400">Nenhum lembrete ainda.</p>
+        <p className="text-[13px] text-slate-500">Nenhum lembrete ainda.</p>
       ) : (
         <ul className="space-y-1">
           {[...upcoming, ...past].map((r) => (
             <li
               key={r.id}
-              className={`flex items-start justify-between gap-2 text-xs border border-slate-200 px-3 py-2 ${
-                r.active ? 'text-slate-700' : 'text-slate-400'
+              className={`flex items-start justify-between gap-2 text-[13px] border border-slate-200 px-3 py-2 ${
+                r.active ? 'text-slate-700' : 'text-slate-500'
               }`}
             >
               <div className="min-w-0">
                 <p className="font-medium break-words">{r.title}</p>
-                <p className="text-slate-400">
+                <p className="text-slate-500">
                   {r.active ? fmtWhen(r.remind_at) : `enviado em ${fmtWhen(r.last_sent_at ?? r.remind_at)}`}
                   {r.recurrence !== 'none' && ` · ${RECURRENCE_LABELS[r.recurrence]}`}
                 </p>
               </div>
-              <button onClick={() => removeReminder(r.id)} className="text-slate-300 hover:text-red-500 shrink-0">
+              <button onClick={() => removeReminder(r.id)} className="text-slate-500 hover:text-red-700 shrink-0">
                 remover
               </button>
             </li>

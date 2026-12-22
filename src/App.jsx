@@ -3,7 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext'
 import Login from './pages/Login'
 import NewPassword from './pages/NewPassword'
 import Layout from './components/Layout'
-import Dashboard from './pages/Dashboard'
+import Today from './pages/Today'
 import Habits from './pages/Habits'
 import Marriage from './pages/Marriage'
 import CalendarPage from './pages/Calendar'
@@ -35,7 +35,7 @@ function AppRoutes() {
           </RequireAuth>
         }
       >
-        <Route index element={<Dashboard />} />
+        <Route index element={<Today />} />
         <Route path="habitos" element={<Habits />} />
         <Route path="casamento" element={<Marriage />} />
         <Route path="calendario" element={<CalendarPage />} />

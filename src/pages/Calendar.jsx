@@ -165,16 +165,16 @@ export default function CalendarPage() {
   return (
     <div className="h-full overflow-y-auto safe-scroll py-5 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Calendário</h1>
+        <h1 className="font-display text-4xl font-extrabold tracking-tight text-slate-900">Calendário</h1>
         <p className="text-sm text-slate-500">Tarefas, eventos, datas importantes e intimidade, tudo num lugar só.</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-white border border-slate-200 p-4">
+        <div className="lg:col-span-2 bg-slate-50 rounded-3xl p-4">
           <div className="flex items-center justify-between mb-3">
             <button
               onClick={() => setMonthCursor(new Date(monthCursor.getFullYear(), monthCursor.getMonth() - 1, 1))}
-              className="text-slate-400 hover:text-slate-800 px-2"
+              className="text-slate-500 hover:text-slate-800 px-2"
             >
               ‹
             </button>
@@ -183,13 +183,13 @@ export default function CalendarPage() {
             </p>
             <button
               onClick={() => setMonthCursor(new Date(monthCursor.getFullYear(), monthCursor.getMonth() + 1, 1))}
-              className="text-slate-400 hover:text-slate-800 px-2"
+              className="text-slate-500 hover:text-slate-800 px-2"
             >
               ›
             </button>
           </div>
 
-          <div className="grid grid-cols-7 gap-1 text-center text-xs text-slate-400 mb-1">
+          <div className="grid grid-cols-7 gap-1 text-center text-[13px] text-slate-500 mb-1">
             {WEEKDAY_LABELS.map((l, i) => (
               <div key={i}>{l}</div>
             ))}
@@ -211,7 +211,7 @@ export default function CalendarPage() {
                 <button
                   key={dateStr}
                   onClick={() => setSelectedDate(dateStr)}
-                  className={`aspect-square text-xs flex flex-col items-center justify-center gap-0.5 border ${
+                  className={`aspect-square text-[13px] flex flex-col items-center justify-center gap-0.5 border ${
                     isSelected
                       ? 'border-brand-600 bg-brand-600 text-white'
                       : isToday
@@ -225,7 +225,7 @@ export default function CalendarPage() {
                   <span className="flex gap-0.5 flex-wrap justify-center max-w-[24px]">
                     {dayTasks.length > 0 && (
                       <span
-                        className={`w-1.5 h-1.5 ${
+                        className={`w-1.5 h-1.5 rounded-full ${
                           isSelected ? 'bg-white' : dayTasks.some((t) => daysLate(t) > 0) ? 'bg-red-500' : 'bg-sky-500'
                         }`}
                       />
@@ -233,14 +233,14 @@ export default function CalendarPage() {
                     {eventCategoriesToday.map((cat) => (
                       <span
                         key={cat}
-                        className={`w-1.5 h-1.5 ${isSelected ?'bg-white': categoryInfo(cat).dot}`}
+                        className={`w-1.5 h-1.5 rounded-full ${isSelected ?'bg-white': categoryInfo(cat).dot}`}
                       />
                     ))}
                     {dayImportant.length > 0 && (
-                      <span className={`w-1.5 h-1.5 ${isSelected ?'bg-white':'bg-rose-500'}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full ${isSelected ?'bg-white':'bg-rose-500'}`} />
                     )}
                     {dayPodcasts.length > 0 && (
-                      <span className={`w-1.5 h-1.5 ${isSelected ?'bg-white':'bg-teal-500'}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full ${isSelected ?'bg-white':'bg-teal-500'}`} />
                     )}
                   </span>
                 </button>
@@ -248,28 +248,28 @@ export default function CalendarPage() {
             })}
           </div>
 
-          <div className="flex flex-wrap gap-3 mt-4 text-xs text-slate-500">
-            <span className="flex items-center gap-1"><span className="w-2 h-2 bg-sky-500"/> Tarefa</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 bg-red-500"/> Tarefa atrasada</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 bg-rose-500"/> Data importante</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 bg-teal-500"/> Podcast</span>
+          <div className="flex flex-wrap gap-3 mt-4 text-[13px] text-slate-500">
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-500"/> Tarefa</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500"/> Tarefa atrasada</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500"/> Data importante</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-teal-500"/> Podcast</span>
             {EVENT_CATEGORIES.map((c) => (
               <span key={c.value} className="flex items-center gap-1">
-                <span className={`w-2 h-2 ${c.dot}`} /> {c.label}
+                <span className={`w-2 h-2 rounded-full ${c.dot}`} /> {c.label}
               </span>
             ))}
           </div>
         </div>
 
         <div className="space-y-4">
-          <div className="bg-white border border-slate-200 p-4 space-y-3">
+          <div className="bg-slate-50 rounded-3xl p-4 space-y-3">
             <p className="text-sm font-medium text-slate-800">{fmt(selectedDate)}</p>
 
             {selectedImportant.length > 0 && (
               <ul className="space-y-1">
                 {selectedImportant.map((imp) => (
-                  <li key={imp.id} className="text-xs text-rose-600 bg-rose-50 px-2 py-1">
-                    <span className="inline-block w-2 h-2 bg-rose-500 mr-1.5 align-middle" />
+                  <li key={imp.id} className="text-[13px] text-rose-600 bg-rose-50 px-2 py-1">
+                    <span className="inline-block w-2 h-2 rounded-full bg-rose-500 mr-1.5 align-middle" />
                     {imp.title}
                   </li>
                 ))}
@@ -282,9 +282,9 @@ export default function CalendarPage() {
                   <li key={p.id}>
                     <Link
                       to="/conteudo"
-                      className="block text-xs text-teal-700 bg-teal-50 px-2 py-1 hover:bg-teal-100"
+                      className="block text-[13px] text-teal-700 bg-teal-50 px-2 py-1 hover:bg-teal-100"
                     >
-                      <span className="inline-block w-2 h-2 bg-teal-500 mr-1.5 align-middle" />
+                      <span className="inline-block w-2 h-2 rounded-full bg-teal-500 mr-1.5 align-middle" />
                       {p.title} lança hoje
                     </Link>
                   </li>
@@ -297,10 +297,10 @@ export default function CalendarPage() {
                 {selectedEvents.map((ev) => {
                   const info = categoryInfo(ev.category)
                   return (
-                    <li key={ev.id} className={`flex items-start justify-between gap-2 text-xs px-2 py-1.5 ${info.bg}`}>
+                    <li key={ev.id} className={`flex items-start justify-between gap-2 text-[13px] px-2 py-1.5 ${info.bg}`}>
                       <div className={info.text}>
                         <span>
-                          <span className={`inline-block w-2 h-2 ${info.dot} mr-1.5 align-middle`} />
+                          <span className={`inline-block w-2 h-2 rounded-full ${info.dot} mr-1.5 align-middle`} />
                           {ev.title}
                         </span>
                         {ev.end_date && ev.end_date !== ev.start_date && (
@@ -310,7 +310,7 @@ export default function CalendarPage() {
                         )}
                         {ev.note && <span className="block opacity-70">{ev.note}</span>}
                       </div>
-                      <button onClick={() => removeEvent(ev.id)} className="text-slate-300 hover:text-red-500">
+                      <button onClick={() => removeEvent(ev.id)} className="text-slate-500 hover:text-red-700">
                         ×
                       </button>
                     </li>
@@ -326,23 +326,23 @@ export default function CalendarPage() {
                   return (
                     <li
                       key={t.id}
-                      className={`flex items-start justify-between gap-2 text-xs px-2 py-1.5 ${
+                      className={`flex items-start justify-between gap-2 text-[13px] px-2 py-1.5 ${
                         late > 0 ? 'bg-red-50' : 'bg-sky-50'
                       }`}
                     >
                       <label className="flex items-start gap-2 flex-1">
                         <input type="checkbox" checked={t.done} onChange={() => toggleTask(t)} className="mt-0.5" />
-                        <span className={t.done ? 'line-through text-slate-400' : late > 0 ? 'text-red-700' : 'text-sky-700'}>
+                        <span className={t.done ? 'line-through text-slate-500' : late > 0 ? 'text-red-700' : 'text-sky-700'}>
                           {t.title}
                           {late > 0 && (
-                            <span className="ml-1.5 inline-block px-1.5 py-0.5 bg-red-100 text-red-700 text-[10px] font-medium align-middle">
+                            <span className="ml-1.5 inline-block px-1.5 py-0.5 bg-red-100 text-red-700 rounded-md text-[12px] font-medium align-middle">
                               atrasada {late}d
                             </span>
                           )}
-                          {t.note && <span className="block text-slate-400">{t.note}</span>}
+                          {t.note && <span className="block text-slate-500">{t.note}</span>}
                         </span>
                       </label>
-                      <button onClick={() => removeTask(t.id)} className="text-slate-300 hover:text-red-500">
+                      <button onClick={() => removeTask(t.id)} className="text-slate-500 hover:text-red-700">
                         ×
                       </button>
                     </li>
@@ -351,7 +351,7 @@ export default function CalendarPage() {
               </ul>
             )}
 
-            <div className="flex gap-1 text-xs pt-2 border-t border-slate-100">
+            <div className="flex gap-1 text-[13px] pt-2 border-t border-slate-100">
               <button
                 onClick={() => setAddMode('task')}
                 className={`flex-1 py-1.5 border ${
@@ -402,19 +402,19 @@ export default function CalendarPage() {
                       type="button"
                       key={c.value}
                       onClick={() => setEventCategory(c.value)}
-                      className={`px-2.5 py-1 text-xs border ${
+                      className={`px-2.5 py-1 text-[13px] border ${
                         eventCategory === c.value
                           ? 'bg-brand-600 text-white border-brand-600'
                           : 'border-slate-300 text-slate-500'
                       }`}
                     >
-                      <span className={`inline-block w-2 h-2 ${c.dot} mr-1 align-middle`} />
+                      <span className={`inline-block w-2 h-2 rounded-full ${c.dot} mr-1 align-middle`} />
                       {c.label}
                     </button>
                   ))}
                 </div>
                 <div>
-                  <label className="text-xs text-slate-400">Termina em (opcional, pra férias/viagens)</label>
+                  <label className="text-[13px] text-slate-500">Termina em (opcional, pra férias/viagens)</label>
                   <input
                     type="date"
                     value={eventEnd}
@@ -437,20 +437,20 @@ export default function CalendarPage() {
             )}
           </div>
 
-          <div className="bg-white border border-slate-200 p-4">
-            <p className="text-xs font-semibold text-slate-900 uppercase tracking-wide mb-2">Próximas tarefas</p>
+          <div className="bg-slate-50 rounded-3xl p-4">
+            <p className="font-display text-lg font-bold text-slate-900 mb-2">Próximas tarefas</p>
             {loading ? (
-              <p className="text-xs text-slate-400">Carregando...</p>
+              <p className="text-[13px] text-slate-500">Carregando...</p>
             ) : upcomingTasks.length === 0 ? (
-              <p className="text-xs text-slate-400">Nenhuma tarefa pendente.</p>
+              <p className="text-[13px] text-slate-500">Nenhuma tarefa pendente.</p>
             ) : (
               <ul className="space-y-1">
                 {upcomingTasks.map((t) => {
                   const late = daysLate(t)
                   return (
-                    <li key={t.id} className="flex items-center justify-between text-xs text-slate-600">
+                    <li key={t.id} className="flex items-center justify-between text-[13px] text-slate-600">
                       <span>{t.title}</span>
-                      <span className={late > 0 ? 'text-red-500 font-medium' : 'text-slate-400'}>
+                      <span className={late > 0 ? 'text-red-500 font-medium' : 'text-slate-500'}>
                         {late > 0 ? `atrasada ${late}d` : t.due_date ? fmt(t.due_date) : 'sem data'}
                       </span>
                     </li>

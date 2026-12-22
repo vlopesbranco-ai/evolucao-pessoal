@@ -9,6 +9,7 @@
 // Áreas expostas: tarefas, hábitos, lembretes, agenda, datas importantes e finanças.
 // A área do casamento (ciclo, humor, intimidade, notas) fica de fora de propósito.
 
+import { PERIODS, consistency, groupLogs, isExpectedOn, isPaused, weekCount } from '../src/lib/habits.js'
 const enc = new TextEncoder()
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const aleatorio = (n = 32) => b64u(crypto.getRandomValues(new Uint8Array(n)))
@@ -192,13 +193,8 @@ const inicioSemana = (iso) => addDias(iso, -diaSemana(iso))
 // Eventos que ainda não terminaram (eventos de um dia só têm end_date vazio)
 const futuros = (h) => 'or=(end_date.gte.' + h + ',and(end_date.is.null,start_date.gte.' + h + '))'
 
-function programadoEm(h, iso) {
-  if (h.times_per_week) return true
-  if (!h.days_of_week || !h.days_of_week.length) return true
-  return h.days_of_week.includes(diaSemana(iso))
-}
 const agendaHabito = (h) =>
-  h.times_per_week ? h.times_per_week + 'x/semana' : !h.days_of_week || !h.days_of_week.length ? 'todo dia' : h.days_of_week.map((d) => SEMANA[d]).join(' ')
+  h.times_per_week ? h.times_per_week + 'x/semana' : !h.days_of_week || h.days_of_week.length % 7 === 0 ? 'todo dia' : h.days_of_week.map((d) => SEMANA[d]).join(' ')
 
 // Escolhe 1 registro pelo id ou por parte do nome
 function escolher(lista, busca, campo, rotulo) {
@@ -265,7 +261,7 @@ const FERRAMENTAS = [
     name: 'habitos',
     title: 'Hábitos e progresso',
     description:
-      'Lista os hábitos ativos com a programação, o que foi marcado nos últimos dias, a sequência atual e o progresso da semana. Hábitos do tipo "evitar" são marcados quando a pessoa fez o que queria evitar.',
+      'Lista os hábitos em foco (com bloco do dia, meta, histórico recente e constância dos últimos 7 dias) e os pausados. Dia sem registro não é sucesso nem falha confirmada, inclusive nos de "evitar".',
     inputSchema: { type: 'object', properties: { dias: { type: 'integer', description: 'Quantos dias de histórico (padrão 7)', minimum: 1, maximum: 30 } } },
     annotations: LEITURA,
   },
@@ -273,7 +269,7 @@ const FERRAMENTAS = [
     name: 'marcar_habito',
     title: 'Marcar hábito',
     description:
-      'Marca (ou desmarca) um hábito em um dia, pelo nome. Em hábitos de construir, marcar significa que fez. Em hábitos de "evitar", marcar significa que cedeu (fez o que queria evitar), então confirme com a pessoa antes. Confirme antes de gravar.',
+      'Marca (ou desmarca) um hábito em um dia, pelo nome. Marcado = feito. Nos hábitos de "evitar", marcado = resistiu; se a pessoa cedeu, não marque (ou desmarque). Confirme antes de gravar.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -391,32 +387,15 @@ const linhaTarefa = (t, h) => {
   return '- ' + t.title + (t.due_date ? ' · ' + dBR(t.due_date) : '') + (atraso ? ' (' + atraso + (atraso === 1 ? ' dia' : ' dias') + ' de atraso)' : '') + (t.note ? ' — ' + t.note : '') + ' [id ' + t.id + ']'
 }
 
+const CAMPOS_HABITO = 'id,name,category,habit_type,days_of_week,times_per_week,period,goal,paused_on,started_on'
+const rotulo = (x) => (x.habit_type === 'avoid' ? 'resistiu' : 'feito')
+
 async function carregarHabitos(sb, desde) {
   const [habitos, logs] = await Promise.all([
-    sb.get('habits?select=id,name,category,habit_type,days_of_week,times_per_week&archived=eq.false&order=created_at'),
+    sb.get('habits?select=' + CAMPOS_HABITO + '&archived=eq.false&order=created_at'),
     sb.get('habit_logs?select=habit_id,log_date&log_date=gte.' + desde + '&order=log_date'),
   ])
-  const porHabito = {}
-  for (const l of logs) (porHabito[l.habit_id] ||= new Set()).add(l.log_date)
-  return { habitos, porHabito }
-}
-
-function sequencia(h, feitos, ate) {
-  // Dias programados seguidos com marcação (para "evitar": seguidos sem marcação)
-  let n = 0
-  let d = ate
-  // Se hoje ainda não foi marcado, começa de ontem
-  const marcado = (iso) => feitos.has(iso)
-  const bom = (iso) => (h.habit_type === 'avoid' ? !marcado(iso) : marcado(iso))
-  if (!bom(d)) d = addDias(d, -1)
-  for (let i = 0; i < 61 && n < 60; i++) {
-    if (programadoEm(h, d) && !h.times_per_week) {
-      if (!bom(d)) break
-      n++
-    }
-    d = addDias(d, -1)
-  }
-  return n
+  return { habitos: habitos.filter((x) => !isPaused(x)), pausados: habitos.filter(isPaused), porHabito: groupLogs(logs) }
 }
 
 async function usarFerramenta(env, nome, a, user) {
@@ -435,15 +414,18 @@ async function usarFerramenta(env, nome, a, user) {
     ])
     const deHoje = tarefas.filter((t) => !t.due_date || t.due_date <= h)
     const prox = tarefas.filter((t) => t.due_date && t.due_date > h && t.due_date <= ate)
-    const hHoje = habitos.filter((x) => programadoEm(x, h))
+    const hHoje = habitos.filter((x) => isExpectedOn(x, h))
     const linhaH = (x) => {
-      const feitos = porHabito[x.id] || new Set()
-      const marcadoHoje = feitos.has(h)
-      const semana = [...feitos].filter((d) => d >= inicioSemana(h)).length
-      if (x.habit_type === 'avoid') return '- ' + (marcadoHoje ? '✗ cedeu hoje' : '✓ evitando') + ' · ' + x.name + ' (evitar)'
-      return '- ' + (marcadoHoje ? '✓ feito' : '○ pendente') + ' · ' + x.name + (x.times_per_week ? ' (' + semana + '/' + x.times_per_week + ' na semana)' : '')
+      const st = porHabito[x.id]?.[h]
+      const bloco = PERIODS.find((p) => p.value === x.period)
+      return (
+        '- ' + (st ? '✓ ' + rotulo(x) : '○ em aberto') + ' · ' + x.name +
+        (x.habit_type === 'avoid' ? ' (evitar)' : '') + (bloco ? ' · ' + bloco.label.toLowerCase() : '') +
+        (x.times_per_week ? ' (' + weekCount(porHabito[x.id], h) + '/' + x.times_per_week + ' na semana)' : '') +
+        (!st && x.goal ? ' · meta: ' + x.goal : '')
+      )
     }
-    const feitosHoje = hHoje.filter((x) => x.habit_type !== 'avoid' && (porHabito[x.id] || new Set()).has(h)).length
+    const feitosHoje = hHoje.filter((x) => x.habit_type !== 'avoid' && porHabito[x.id]?.[h]).length
     const totalBuild = hHoje.filter((x) => x.habit_type !== 'avoid').length
     const lemHoje = lembretes.filter((l) => {
       const dia = new Date(Date.parse(l.remind_at) - TZ_MS).toISOString().slice(0, 10)
@@ -490,25 +472,24 @@ async function usarFerramenta(env, nome, a, user) {
   if (nome === 'habitos') {
     const dias = Math.min(30, Math.max(1, Number(a.dias) || 7))
     const desde = addDias(h, -Math.max(dias, 60))
-    const { habitos, porHabito } = await carregarHabitos(sb, desde)
-    if (!habitos.length) return 'Nenhum hábito ativo.'
+    const { habitos, pausados, porHabito } = await carregarHabitos(sb, desde)
+    const fim = pausados.length ? '\n\nPausados: ' + pausados.map((x) => x.name).join(', ') : ''
+    if (!habitos.length) return 'Nenhum hábito em foco.' + fim
     const datas = Array.from({ length: dias }, (_, i) => addDias(h, -(dias - 1 - i)))
     return (
-      'Histórico de ' + dBR(datas[0]) + ' a ' + dBR(h) + ' (✓ marcado, · não marcado, espaço = não programado)\n\n' +
+      'Histórico de ' + dBR(datas[0]) + ' a ' + dBR(h) + ' (✓ feito ou resistiu, · sem marcação, espaço = não esperado)\n\n' +
       habitos
         .map((x) => {
-          const f = porHabito[x.id] || new Set()
-          const tira = datas.map((d) => (programadoEm(x, d) ? (f.has(d) ? '✓' : '·') : ' ')).join('')
-          const semana = [...f].filter((d) => d >= inicioSemana(h)).length
+          const f = porHabito[x.id] || {}
+          const tira = datas.map((d) => f[d] ? '✓' : isExpectedOn(x, d) ? '·' : ' ').join('')
+          const c = consistency(x, f, h)
           const extra = x.times_per_week
-            ? ' · semana: ' + semana + '/' + x.times_per_week
-            : ' · sequência: ' + (() => {
-                const n = sequencia(x, f, h)
-                return (n >= 60 ? '60+' : n) + (n === 1 ? ' dia' : ' dias') + (x.habit_type === 'avoid' ? ' sem ceder' : '')
-              })()
-          return '- ' + x.name + (x.habit_type === 'avoid' ? ' (evitar)' : '') + (x.category ? ' [' + x.category + ']' : '') + ' · ' + agendaHabito(x) + '\n  ' + tira + extra
+            ? ' · semana: ' + weekCount(f, h) + '/' + x.times_per_week
+            : ' · constância: ' + (c.total ? c.done + ' de ' + c.total + (c.total === 1 ? ' dia' : ' dias') : 'começando')
+          return '- ' + x.name + (x.habit_type === 'avoid' ? ' (evitar)' : '') + ' · ' + agendaHabito(x) + (x.goal ? ' · meta: ' + x.goal : '') + '\n  ' + tira + extra
         })
-        .join('\n')
+        .join('\n') +
+      fim
     )
   }
 
@@ -516,10 +497,12 @@ async function usarFerramenta(env, nome, a, user) {
     const data = a.data || h
     if (!ehData(data)) return 'Data inválida. Use AAAA-MM-DD.'
     if (data > h) return 'Não dá para marcar um dia que ainda não chegou.'
-    const habitos = await sb.get('habits?select=id,name,habit_type,days_of_week,times_per_week&archived=eq.false')
+    const habitos = await sb.get('habits?select=' + CAMPOS_HABITO + '&archived=eq.false')
     const { item, erro } = escolher(habitos, String(a.habito || ''), 'name', 'o hábito')
     if (erro) return erro
-    if (!programadoEm(item, data)) return '"' + item.name + '" não está programado para ' + SEMANA[diaSemana(data)] + ' (' + agendaHabito(item) + ').'
+    if (isPaused(item)) return '"' + item.name + '" está pausado. Para voltar a registrar, retome o hábito no app.'
+    if (item.started_on && data < item.started_on) return '"' + item.name + '" (re)começou em ' + dBR(item.started_on) + '; dias anteriores não são cobrados.'
+    if (!isExpectedOn(item, data)) return '"' + item.name + '" não está programado para ' + SEMANA[diaSemana(data)] + ' (' + agendaHabito(item) + ').'
     const ja = await sb.get('habit_logs?select=id&habit_id=eq.' + item.id + '&log_date=eq.' + data)
     if (a.desmarcar) {
       if (!ja.length) return '"' + item.name + '" já estava desmarcado em ' + dBR(data) + '.'
@@ -528,7 +511,7 @@ async function usarFerramenta(env, nome, a, user) {
     }
     if (ja.length) return '"' + item.name + '" já estava marcado em ' + dBR(data) + '.'
     await sb.insert('habit_logs', { habit_id: item.id, user_id: user.id, log_date: data, completed: true })
-    return (item.habit_type === 'avoid' ? 'Registrado que cedeu em "' : 'Marcado como feito: "') + item.name + '" em ' + dBR(data) + '.'
+    return 'Registrado: ' + item.name + ' em ' + dBR(data) + ' · ' + rotulo(item) + '.'
   }
 
   if (nome === 'agenda') {
@@ -719,4 +702,4 @@ export async function atender(env, request) {
 }
 
 // Exportado para os testes locais
-export const _teste = { usarFerramenta, FERRAMENTAS, programadoEm, sequencia, proximaData }
+export const _teste = { usarFerramenta, FERRAMENTAS, proximaData }

@@ -167,13 +167,13 @@ export default function Content() {
   return (
     <div className="h-full overflow-y-auto safe-scroll py-5 space-y-8">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Quero ver / ler</h1>
+        <h1 className="font-display text-4xl font-extrabold tracking-tight text-slate-900">Quero ver / ler</h1>
         <p className="text-sm text-slate-500">Sua fila de filmes, séries, livros e afins, e seus podcasts.</p>
       </div>
 
       {/* ---------- Fila: quero ver/ler ---------- */}
       <section className="space-y-3">
-        <form onSubmit={addQueueItem} className="space-y-2 bg-white border border-slate-200 p-3">
+        <form onSubmit={addQueueItem} className="space-y-2 bg-slate-50 rounded-3xl p-3">
           <div className="flex flex-wrap gap-2">
             <input
               value={queueTitle}
@@ -222,7 +222,7 @@ export default function Content() {
           <select
             value={filterCategory}
             onChange={(e) => setFilterCategory(e.target.value)}
-            className="flex-1 min-w-0 border border-slate-300 px-2 py-1.5 text-xs bg-white text-slate-600"
+            className="flex-1 min-w-0 border border-slate-300 px-2 py-1.5 text-[13px] bg-white text-slate-600"
           >
             <option value="todos">Todos os tipos</option>
             {CONTENT_TYPES.map((c) => (
@@ -234,7 +234,7 @@ export default function Content() {
           <select
             value={filterGenre}
             onChange={(e) => setFilterGenre(e.target.value)}
-            className="flex-1 min-w-0 border border-slate-300 px-2 py-1.5 text-xs bg-white text-slate-600"
+            className="flex-1 min-w-0 border border-slate-300 px-2 py-1.5 text-[13px] bg-white text-slate-600"
           >
             <option value="todos">Todos os gêneros</option>
             {GENRES.map((g) => (
@@ -246,13 +246,13 @@ export default function Content() {
         </div>
 
         <div className="flex items-center justify-between">
-          <label className="flex items-center gap-2 text-xs text-slate-500">
+          <label className="flex items-center gap-2 text-[13px] text-slate-500">
             <input type="checkbox" checked={showWatched} onChange={(e) => setShowWatched(e.target.checked)} />
             Mostrar já vistos/lidos
           </label>
           <button
             onClick={pickSuggestion}
-            className="text-xs px-3 py-1.5 border border-slate-300 text-slate-600 hover:border-slate-400"
+            className="text-[13px] px-3 py-1.5 border border-slate-300 text-slate-600 hover:border-slate-400"
           >
             Sugerir algo
           </button>
@@ -260,16 +260,16 @@ export default function Content() {
 
         {suggestion && (
           <div className="bg-brand-50 border border-brand-200 p-3 text-sm text-brand-700">
-            <span className={`inline-block w-2 h-2 ${typeInfo(suggestion.category).dot} mr-1.5 align-middle`} />
+            <span className={`inline-block w-2 h-2 rounded-full ${typeInfo(suggestion.category).dot} mr-1.5 align-middle`} />
             Que tal: <span className="font-medium">{suggestion.title}</span>
             {suggestion.genre && ` (${genreLabel(suggestion.genre)})`}?
           </div>
         )}
 
         {loading ? (
-          <p className="text-sm text-slate-400">Carregando...</p>
+          <p className="text-sm text-slate-500">Carregando...</p>
         ) : queueItems.length === 0 ? (
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-slate-500">
             {filterCategory !== 'todos' || filterGenre !== 'todos'
               ? 'Nada encontrado com esse filtro.'
               : 'Nada na fila. Adicione algo acima.'}
@@ -277,26 +277,26 @@ export default function Content() {
         ) : (
           <ul className="space-y-2">
             {queueItems.map((item) => (
-              <li key={item.id} className="flex items-center justify-between bg-white border border-slate-200 px-4 py-3">
+              <li key={item.id} className="flex items-center justify-between bg-slate-50 rounded-2xl px-4 py-3">
                 <div className="flex items-center gap-3">
                   <button
                     onClick={() => toggleWatched(item)}
-                    className={`w-6 h-6 border flex items-center justify-center text-xs shrink-0 ${
+                    className={`w-6 h-6 border flex items-center justify-center text-[13px] shrink-0 ${
                       item.watched ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 text-transparent hover:border-slate-400'
                     }`}
                   >
                     ✓
                   </button>
                   <div>
-                    <p className={`text-sm font-medium ${item.watched ? 'line-through text-slate-400' : 'text-slate-800'}`}>
-                      <span className={`inline-block w-2 h-2 ${typeInfo(item.category).dot} mr-1.5 align-middle`} />
+                    <p className={`text-sm font-medium ${item.watched ? 'line-through text-slate-500' : 'text-slate-800'}`}>
+                      <span className={`inline-block w-2 h-2 rounded-full ${typeInfo(item.category).dot} mr-1.5 align-middle`} />
                       {item.title}
-                      {item.genre && <span className="text-xs font-normal text-slate-400"> · {genreLabel(item.genre)}</span>}
+                      {item.genre && <span className="text-[13px] font-normal text-slate-500"> · {genreLabel(item.genre)}</span>}
                     </p>
-                    {item.note && <p className="text-xs text-slate-400">{item.note}</p>}
+                    {item.note && <p className="text-[13px] text-slate-500">{item.note}</p>}
                   </div>
                 </div>
-                <button onClick={() => removeWatchlistItem(item.id)} className="text-xs text-slate-300 hover:text-red-500">
+                <button onClick={() => removeWatchlistItem(item.id)} className="text-[13px] text-slate-500 hover:text-red-700">
                   remover
                 </button>
               </li>
@@ -307,8 +307,8 @@ export default function Content() {
 
       {/* ---------- Podcasts ---------- */}
       <section className="space-y-3 pt-4 border-t border-slate-100">
-        <h2 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Podcasts</h2>
-        <form onSubmit={addPodcast} className="space-y-2 bg-white border border-slate-200 p-3">
+        <h2 className="font-display text-lg font-bold text-slate-900">Podcasts</h2>
+        <form onSubmit={addPodcast} className="space-y-2 bg-slate-50 rounded-3xl p-3">
           <div className="flex flex-wrap gap-2">
             <input
               value={podcastTitle}
@@ -346,33 +346,33 @@ export default function Content() {
         )}
 
         {loading ? (
-          <p className="text-sm text-slate-400">Carregando...</p>
+          <p className="text-sm text-slate-500">Carregando...</p>
         ) : podcasts.length === 0 ? (
-          <p className="text-sm text-slate-400">Nenhum podcast cadastrado ainda.</p>
+          <p className="text-sm text-slate-500">Nenhum podcast cadastrado ainda.</p>
         ) : (
           <ul className="space-y-2">
             {[...podcasts]
               .sort((a, b) => a.release_weekday - b.release_weekday)
               .map((p) => (
-                <li key={p.id} className="flex items-center justify-between bg-white border border-slate-200 px-4 py-3">
+                <li key={p.id} className="flex items-center justify-between bg-slate-50 rounded-2xl px-4 py-3">
                   <div>
                     <p className="text-sm font-medium text-slate-800">
-                      <span className="inline-block w-2 h-2 bg-teal-500 mr-1.5 align-middle" />
+                      <span className="inline-block w-2 h-2 rounded-full bg-teal-500 mr-1.5 align-middle" />
                       {p.title}
                     </p>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-[13px] text-slate-500">
                       Lança toda {WEEKDAYS.find((d) => d.value === p.release_weekday)?.label}
                       {p.note ? ` · ${p.note}` : ''}
                     </p>
                   </div>
-                  <button onClick={() => removeWatchlistItem(p.id)} className="text-xs text-slate-300 hover:text-red-500">
+                  <button onClick={() => removeWatchlistItem(p.id)} className="text-[13px] text-slate-500 hover:text-red-700">
                     remover
                   </button>
                 </li>
               ))}
           </ul>
         )}
-        <p className="text-xs text-slate-400">Esses lançamentos também aparecem no Calendário.</p>
+        <p className="text-[13px] text-slate-500">Esses lançamentos também aparecem no Calendário.</p>
       </section>
     </div>
   )
