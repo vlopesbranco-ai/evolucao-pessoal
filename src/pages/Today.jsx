@@ -8,6 +8,7 @@ import { isExpectedOn, weekProgress, weekday } from '../lib/habits'
 import { BLOCKS, periodAt } from '../lib/periodStyle'
 import { daysLate, effectiveDueDate, localDateStr, todayStr } from '../lib/date'
 import { MOODS, nextOccurrence } from '../lib/marriage'
+import MoneyToday from '../components/MoneyToday'
 import Evolution from './Dashboard'
 
 function reminderToday(r, today) {
@@ -275,6 +276,8 @@ export default function Today() {
               </section>
             )
           })}
+
+          <MoneyToday />
 
           <CoupleCard />
 

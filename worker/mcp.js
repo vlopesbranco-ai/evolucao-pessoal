@@ -9,6 +9,7 @@
 // Áreas expostas: tarefas, hábitos, lembretes, agenda, datas importantes e finanças.
 // A área do casamento (ciclo, humor, intimidade, notas) fica de fora de propósito.
 
+import * as fin from '../src/lib/finance.js'
 import { PERIODS, groupLogs, isExpectedOn, isPaused, weekProgress } from '../src/lib/habits.js'
 const enc = new TextEncoder()
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -336,9 +337,16 @@ const FERRAMENTAS = [
     annotations: LEITURA,
   },
   {
+    name: 'guia_financeiro',
+    title: 'Guia financeiro',
+    description: 'Conselhos sobre o dinheiro da casa, contas a pagar e receber dos próximos 30 dias e a etapa atual do plano 2027. Use quando perguntarem o que pagar, se dá para gastar, como está o dinheiro ou o que fazer agora.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: LEITURA,
+  },
+  {
     name: 'lancar_transacao',
     title: 'Lançar receita ou despesa',
-    description: 'Registra uma receita ou despesa pessoal. Confirme valor, categoria e data com a pessoa antes de gravar.',
+    description: 'Registra uma receita ou despesa da casa. Confirme valor, categoria e data com a pessoa antes de gravar.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -346,7 +354,7 @@ const FERRAMENTAS = [
         valor: { type: 'number', description: 'Valor em reais, positivo' },
         categoria: { type: 'string', description: 'Ex.: Alimentação, Moradia, Transporte, Saúde, Lazer, Salário' },
         descricao: { type: 'string' },
-        conta: { type: 'string', description: 'Conta ou cartão (opcional)' },
+        conta: { type: 'string', description: 'Conta ou cartão (opcional). Se foi no cartão, use o nome dele, ex.: Nubank, para entrar na fatura.' },
         data: { type: 'string', description: 'AAAA-MM-DD (padrão: hoje)' },
       },
       required: ['tipo', 'valor', 'categoria'],
@@ -400,6 +408,18 @@ async function carregarHabitos(sb, desde) {
     sb.get('habit_logs?select=habit_id,log_date&log_date=gte.' + desde + '&order=log_date'),
   ])
   return { habitos: habitos.filter((x) => !isPaused(x)), pausados: habitos.filter(isPaused), porHabito: groupLogs(logs) }
+}
+
+async function dadosFinancas(sb, h) {
+  const [txs, bills, debts, budgets, goals, settings] = await Promise.all([
+    sb.get('fin_transactions?select=*,fin_private(category,description)&occurred_at=gte.' + fin.addDays(h, -400) + '&order=occurred_at.desc&limit=1000'),
+    sb.get('fin_bills?select=*&order=created_at'),
+    sb.get('fin_debts?select=*&order=created_at'),
+    sb.get('fin_budgets?select=*'),
+    sb.get('fin_goals?select=*&order=created_at'),
+    sb.get('fin_settings?select=*'),
+  ])
+  return { txs: txs.reverse().map(({ fin_private: p, ...t }) => (p ? { ...t, ...p } : t)), bills, debts, budgets, goals, settings: settings[0] ?? null }
 }
 
 async function usarFerramenta(env, nome, a, user) {
@@ -551,33 +571,36 @@ async function usarFerramenta(env, nome, a, user) {
   }
 
   if (nome === 'resumo_financeiro') {
-    const mes = /^\d{4}-\d{2}$/.test(a.mes || '') ? a.mes : h.slice(0, 7)
-    const ini = mes + '-01'
-    const [ano, m] = mes.split('-').map(Number)
-    const fim = new Date(Date.UTC(ano, m, 1)).toISOString().slice(0, 10)
-    const [tx, orc, metas] = await Promise.all([
-      sb.get('transactions?select=type,amount,category,description,account,occurred_at&occurred_at=gte.' + ini + '&occurred_at=lt.' + fim + '&order=occurred_at'),
-      sb.get('budgets?select=category,amount&month=eq.' + ini),
-      sb.get('financial_goals?select=name,target_amount,current_amount,target_date&order=created_at'),
-    ])
-    const soma = (l) => l.reduce((s, t) => s + Number(t.amount), 0)
-    const rec = tx.filter((t) => t.type === 'income'), desp = tx.filter((t) => t.type === 'expense')
-    const cats = {}
-    for (const t of desp) cats[t.category || 'Sem categoria'] = (cats[t.category || 'Sem categoria'] || 0) + Number(t.amount)
-    for (const o of orc) if (!(o.category in cats)) cats[o.category] = 0
-    const lim = Object.fromEntries(orc.map((o) => [o.category, Number(o.amount)]))
+    const mes = (/^\d{4}-\d{2}$/.test(a.mes || '') ? a.mes : h.slice(0, 7)) + '-01'
+    const d = await dadosFinancas(sb, h)
+    const r = fin.monthSummary(mes, d)
+    const lim = fin.budgetsFor(mes, d)
+    const cats = { ...Object.fromEntries(Object.keys(lim).map((c) => [c, 0])), ...r.byCategory }
     const linhasCat = Object.entries(cats)
       .sort((x, y) => y[1] - x[1])
-      .map(([c, v]) => '- ' + c + ': ' + brl(v) + (lim[c] != null ? ' de ' + brl(lim[c]) + (v > lim[c] ? ' ⚠ estourou ' + brl(v - lim[c]) : ' (' + Math.round((v / lim[c]) * 100) + '%)') : ''))
-    const maiores = [...desp].sort((x, y) => y.amount - x.amount).slice(0, 5)
-    const vazio = !tx.length && !orc.length && !metas.length
+      .map(([c, v]) => '- ' + c + ': ' + brl(v) + (lim[c] ? ' de ' + brl(lim[c]) + (v > lim[c] ? ' ⚠ estourou ' + brl(v - lim[c]) : ' (' + Math.round((v / lim[c]) * 100) + '%)') : ''))
+    const maiores = d.txs.filter((t) => t.type === 'expense' && fin.monthOf(t.occurred_at) === mes).sort((x, y) => y.amount - x.amount).slice(0, 5)
+    const saldo = fin.balanceToday(d, h)
     return (
-      '# Finanças de ' + mes.split('-').reverse().join('/') +
-      (vazio ? '\nAinda não há lançamentos, orçamentos nem metas. Use lancar_transacao, definir_orcamento e atualizar_meta para começar.' : '') +
-      '\nReceitas: ' + brl(soma(rec)) + ' · Despesas: ' + brl(soma(desp)) + ' · Saldo: ' + brl(soma(rec) - soma(desp)) +
-      '\n\n## Despesas por categoria\n' + (linhasCat.length ? linhasCat.join('\n') : '- nenhuma') +
-      '\n\n## Maiores despesas\n' + (maiores.length ? maiores.map((t) => '- ' + dBR(t.occurred_at) + ' · ' + brl(t.amount) + ' · ' + (t.description || t.category) + (t.account ? ' (' + t.account + ')' : '')).join('\n') : '- nenhuma') +
-      '\n\n## Metas\n' + (metas.length ? metas.map((g) => '- ' + g.name + ': ' + brl(g.current_amount) + ' de ' + brl(g.target_amount) + ' (' + Math.round((Number(g.current_amount) / Number(g.target_amount || 1)) * 100) + '%)' + (g.target_date ? ' · até ' + dBR(g.target_date) : '')).join('\n') : '- nenhuma')
+      '# Finanças de ' + mes.slice(0, 7).split('-').reverse().join('/') +
+      (saldo === null ? '' : '\nSaldo em conta hoje: ' + brl(saldo)) +
+      '\nEntrou: ' + brl(r.income) + ' · Saiu da conta: ' + brl(r.spent) + ' · A receber: ' + brl(r.toReceive) + ' · A pagar: ' + brl(r.toPay) + ' · Sobra prevista: ' + brl(r.left) +
+      '\n\n## Despesas por categoria (compra no cartão conta no dia da compra)\n' + (linhasCat.length ? linhasCat.join('\n') : '- nenhuma') +
+      '\n\n## Maiores despesas\n' + (maiores.length ? maiores.map((t) => '- ' + dBR(t.occurred_at) + ' · ' + brl(t.amount) + ' · ' + (t.description || t.category)).join('\n') : '- nenhuma') +
+      '\n\n## Metas\n' + (d.goals.length ? d.goals.map((g) => '- ' + g.name + ': ' + brl(g.current_amount) + ' de ' + brl(g.target_amount) + (g.target_date ? ' · até ' + dBR(g.target_date) : '')).join('\n') : '- nenhuma')
+    )
+  }
+
+  if (nome === 'guia_financeiro') {
+    const d = await dadosFinancas(sb, h)
+    const NIVEL = { urgente: 'Urgente', atencao: 'Atenção', dica: 'Dica', boa: 'Boa notícia' }
+    const p = fin.plan(d, h)
+    const etapa = p.steps[p.current]
+    const contas = [...fin.overdue(h, d), ...fin.openBills(h, fin.addDays(h, 30), d)]
+    return (
+      '## Conselhos\n' + (fin.advice(d, h).map((x) => '- ' + NIVEL[x.level] + ': ' + x.title + '. ' + x.text).join('\n') || '- nada pede atenção') +
+      '\n\n## Contas em aberto até ' + dBR(fin.addDays(h, 30)) + '\n' + (contas.map((o) => '- ' + dBR(o.due) + ' · ' + o.bill.name + ' · ' + (o.type === 'income' ? '+' : '') + brl(o.amount) + (o.due < h ? ' (atrasada)' : '')).join('\n') || '- nenhuma') +
+      '\n\n## Plano 2027, etapa ' + (p.current + 1) + ' de ' + p.steps.length + ': ' + etapa.title + '\n' + etapa.items.map((i) => (i.done ? '- feito: ' : '- falta: ') + i.label).join('\n')
     )
   }
 
@@ -587,33 +610,37 @@ async function usarFerramenta(env, nome, a, user) {
     if (!['despesa', 'receita'].includes(a.tipo)) return 'Tipo deve ser despesa ou receita.'
     const data = a.data || h
     if (!ehData(data)) return 'Data inválida. Use AAAA-MM-DD.'
-    const [t] = await sb.insert('transactions', {
-      user_id: user.id,
+    const d = await dadosFinancas(sb, h)
+    const conta = fin.plainText(a.conta).replace(/^cartao (de credito )?/, '').trim()
+    const cartao = a.tipo === 'despesa' && conta ? d.bills.find((b) => b.kind === 'card' && !b.archived && fin.plainText(b.name) === conta) : null
+    const [t] = await sb.insert('fin_transactions', {
       type: a.tipo === 'receita' ? 'income' : 'expense',
       amount: Math.round(valor * 100) / 100,
       category: String(a.categoria || '').slice(0, 60) || 'Outros',
       description: a.descricao || null,
       account: a.conta || null,
+      card_bill_id: cartao ? cartao.id : null,
       occurred_at: data,
     })
-    return (t.type === 'income' ? 'Receita' : 'Despesa') + ' lançada: ' + brl(t.amount) + ' · ' + t.category + (t.description ? ' · ' + t.description : '') + ' em ' + dBR(t.occurred_at) + '.'
+    d.txs.push(t)
+    return (t.type === 'income' ? 'Receita' : 'Despesa') + ' lançada: ' + brl(t.amount) + ' · ' + t.category + (t.description ? ' · ' + t.description : '') + ' em ' + dBR(t.occurred_at) + '. ' + fin.reactionTo(t, d, h).text
   }
 
   if (nome === 'definir_orcamento') {
     const valor = Number(a.valor)
     if (!a.categoria || !(valor >= 0)) return 'Informe a categoria e o valor.'
     const mes = (/^\d{4}-\d{2}$/.test(a.mes || '') ? a.mes : h.slice(0, 7)) + '-01'
-    const ja = await sb.get('budgets?select=id,category&month=eq.' + mes)
+    const ja = await sb.get('fin_budgets?select=id,category&month=eq.' + mes)
     const igual = ja.find((b) => semAc(b.category) === semAc(a.categoria))
-    if (igual) await sb.patch('budgets?id=eq.' + igual.id, { amount: valor })
-    else await sb.insert('budgets', { user_id: user.id, category: a.categoria, month: mes, amount: valor })
+    if (igual) await sb.patch('fin_budgets?id=eq.' + igual.id, { amount: valor })
+    else await sb.insert('fin_budgets', { category: a.categoria, month: mes, amount: valor })
     return 'Orçamento de ' + (igual ? igual.category : a.categoria) + ' em ' + mes.slice(0, 7).split('-').reverse().join('/') + ': ' + brl(valor) + '.'
   }
 
   if (nome === 'atualizar_meta') {
     if (!a.meta) return 'Informe o nome da meta.'
     if (a.data_alvo && !ehData(a.data_alvo)) return 'Data inválida. Use AAAA-MM-DD.'
-    const metas = await sb.get('financial_goals?select=id,name,target_amount,current_amount')
+    const metas = await sb.get('fin_goals?select=id,name,target_amount,current_amount')
     const b = semAc(a.meta)
     const achadas = metas.filter((g) => semAc(g.name) === b).length ? metas.filter((g) => semAc(g.name) === b) : metas.filter((g) => semAc(g.name).includes(b))
     if (achadas.length > 1) return 'Mais de uma meta com "' + a.meta + '": ' + achadas.map((g) => g.name).join('; ') + '. Diga qual.'
@@ -624,11 +651,11 @@ async function usarFerramenta(env, nome, a, user) {
       if (a.valor_alvo != null) mud.target_amount = Number(a.valor_alvo)
       if (a.data_alvo) mud.target_date = a.data_alvo
       if (!Object.keys(mud).length) return 'Diga o que mudar na meta "' + g.name + '" (valor atual, valor alvo ou data).'
-      const [n] = await sb.patch('financial_goals?id=eq.' + g.id, mud)
+      const [n] = await sb.patch('fin_goals?id=eq.' + g.id, mud)
       return 'Meta atualizada: ' + n.name + ' · ' + brl(n.current_amount) + ' de ' + brl(n.target_amount) + '.'
     }
     if (!(Number(a.valor_alvo) > 0)) return 'Para criar a meta "' + a.meta + '", informe o valor alvo.'
-    const [n] = await sb.insert('financial_goals', { user_id: user.id, name: String(a.meta).slice(0, 100), target_amount: Number(a.valor_alvo), current_amount: Number(a.valor_atual) || 0, target_date: a.data_alvo || null })
+    const [n] = await sb.insert('fin_goals', { name: String(a.meta).slice(0, 100), target_amount: Number(a.valor_alvo), current_amount: Number(a.valor_atual) || 0, target_date: a.data_alvo || null })
     return 'Meta criada: ' + n.name + ' · ' + brl(n.current_amount) + ' de ' + brl(n.target_amount) + (n.target_date ? ' até ' + dBR(n.target_date) : '') + '.'
   }
 
